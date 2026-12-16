@@ -1,0 +1,93 @@
+// TEMPLATE for a new taskbar widget.
+//
+// To use it: copy this file to src\Widgets\Memory.cs (any name ending in .cs), then run build.cmd.
+// build.cmd rebuilds TaskbarWidgets.exe and restarts it. The new section appears after the
+// others, separated by a gray line; drag it wherever you like.
+//
+// Every class that derives from Widget is picked up automatically. Widgets that return the
+// same Plugin name sit side by side in one section.
+//
+// Note: the compiler that ships with Windows understands C# 5. Newer shortcuts such as
+// $"text {value}", value?.Member or "=> expression" members will not compile.
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Controls;
+
+namespace TaskbarWidgets.Widgets
+{
+    public class MemoryWidget : Widget
+    {
+        public override string Id { get { return "example.memory"; } }      // unique; settings are saved under it
+        public override string Title { get { return "RAM usage"; } }         // name in the right-click menu
+        public override string Plugin { get { return "example"; } }          // its section on the taskbar
+        public override int Order { get { return 200; } }                    // lower = further left when first placed
+        public override double IntervalSeconds { get { return 5; } }         // how often Update() runs
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct MEMORYSTATUSEX
+        {
+            public uint dwLength, dwMemoryLoad;
+            public ulong ullTotalPhys, ullAvailPhys, ullTotalPageFile, ullAvailPageFile, ullTotalVirtual, ullAvailVirtual, ullAvailExtendedVirtual;
+        }
+
+        [DllImport("kernel32.dll")] static extern bool GlobalMemoryStatusEx(ref MEMORYSTATUSEX status);
+
+        // Written by Update() on a background thread, read by Refresh() on the UI thread.
+        // Simple values like these are safe to share when marked volatile.
+        volatile int usedPercent = -1;
+        volatile float totalGb;
+
+        readonly StackPanel row = new StackPanel { Orientation = Orientation.Horizontal };
+
+        // Background thread: do the slow work (network, disk...). Never touch UI elements here.
+        public override void Update()
+        {
+            var m = new MEMORYSTATUSEX();
+            m.dwLength = (uint)Marshal.SizeOf(typeof(MEMORYSTATUSEX));
+            if (!GlobalMemoryStatusEx(ref m)) return;
+            Changed = usedPercent != (int)m.dwMemoryLoad;   // false = "nothing new", an open pop-up is left alone
+            usedPercent = (int)m.dwMemoryLoad;
+            totalGb = m.ullTotalPhys / 1073741824f;
+        }
+
+        // UI thread, once: build what sits on the taskbar.
+        protected override FrameworkElement CreateView()
+        {
+            Refresh();
+            return row;
+        }
+
+        // UI thread, after every Update(): show the new values.
+        public override void Refresh()
+        {
+            if (usedPercent < 0) { Seg.Fill(row, new[] { Seg.S("RAM …", Theme.Dim) }); return; }
+            var color = usedPercent < 70 ? Theme.Good : usedPercent < 90 ? Theme.Warn : Theme.Danger;
+            Seg.Fill(row, new[] { Seg.S("RAM", Theme.Dim, 9), Seg.S(usedPercent + "%", color, 10, true) });
+        }
+
+        // Optional: a pop-up. Clicking the widget again closes it.
+        public override void OnClick() { Host.TogglePanel(this); }
+
+        public override void BuildPanel(PanelBuilder p)
+        {
+            p.Head("MEMORY");
+            p.Table("In use", usedPercent + "%", "Installed", totalGb.ToString("0.0") + " GB");
+            p.Line("This widget comes from src\\Widgets\\_Template.cs.txt", Lumen.Muted, 8);
+        }
+
+        // Optional: extra right-click entries.
+        public override List<MenuEntry> MenuItems()
+        {
+            return new List<MenuEntry>();
+        }
+
+        // Other things you can use:
+        //   Visible = false;                       drop off the taskbar (e.g. the app you mirror isn't running)
+        //   Host.Config.GetStr("settings", Plugin, "key") / Host.Config.Set(...) + Host.Config.Save()
+        //   Host.RunInBackground("what", work, thenOnUi)   for slow work started from a click
+        //   Http.GetJson(url) with J.Num / J.Str / J.List  for web data that may have missing fields
+        //   override OnBarShownChanged(bool shown)         pause animations while the taskbar is hidden
+    }
+}

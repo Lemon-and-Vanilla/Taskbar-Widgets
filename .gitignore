@@ -1,0 +1,7 @@
+*.exe
+config.json
+config.json.*
+*.log
+*.log.old
+selftest-results.txt
+detach.stamp
