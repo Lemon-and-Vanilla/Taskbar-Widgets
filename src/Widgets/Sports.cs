@@ -596,11 +596,10 @@ namespace TaskbarWidgets.Widgets
 
         public void UntrackAll() { lock (trackLock) SaveTracked(new Dictionary<string, DateTime>()); }
 
-        /// <summary>Favourite teams, as "league:teamId".</summary>
-        /// <summary>Followed until you change the list: Springfield State football and men's basketball.</summary>
-        public static readonly string[] DefaultTeams = { "ncaaf:333", "ncaam:333" };
-        public const string DefaultTeamName = "Springfield Tigers";
+        /// <summary>Followed until you change the list: none (you pick your own from a game's menu).</summary>
+        public static readonly string[] DefaultTeams = new string[0];
 
+        /// <summary>Favourite teams, as "league:teamId".</summary>
         public List<string> Teams
         {
             get
@@ -618,9 +617,28 @@ namespace TaskbarWidgets.Widgets
             var d = cfg.Get("settings", "sports", "teamNames") as IDictionary<string, object>;
             object v;
             if (d != null && teamKey != null && d.TryGetValue(teamKey, out v) && v is string) return (string)v;
-            if (DefaultTeams.Contains(teamKey))
-                return DefaultTeamName + (teamKey.StartsWith("ncaam:") ? " (basketball)" : teamKey.StartsWith("ncaaf:") ? " (football)" : "");
             return teamKey;
+        }
+
+        /// <summary>A followed team saved without a name (older settings kept it in the app) gets the name ESPN uses,
+        /// the first time one of its games is on a board.</summary>
+        void RememberTeamNames(Dictionary<string, List<SportsGame>> boards)
+        {
+            var names = cfg.Get("settings", "sports", "teamNames") as IDictionary<string, object>;
+            Dictionary<string, object> copy = null;
+            foreach (string key in Teams)
+            {
+                if (names != null && names.ContainsKey(key)) continue;
+                int colon = key.IndexOf(':');
+                List<SportsGame> games;
+                if (colon < 0 || !boards.TryGetValue(key.Substring(0, colon), out games)) continue;
+                string id = key.Substring(colon + 1);
+                var team = games.SelectMany(g => new[] { g.Home, g.Away }).FirstOrDefault(t => t != null && t.Id == id && (t.Name.Length > 0 || t.Abbr.Length > 0));
+                if (team == null) continue;
+                if (copy == null) copy = names == null ? new Dictionary<string, object>() : new Dictionary<string, object>(names);
+                copy[key] = team.Name.Length > 0 ? team.Name : team.Abbr;
+            }
+            if (copy != null) cfg.Set("settings", "sports", "teamNames", copy);
         }
 
         public bool IsFavorite(string league, SportsTeam t) { return t != null && t.Id.Length > 0 && Teams.Contains(league + ":" + t.Id); }
@@ -751,6 +769,7 @@ namespace TaskbarWidgets.Widgets
                 }
                 Absorb(fresh, old);
                 state = fresh;
+                RememberTeamNames(results);
                 // forget tracked games that are long over or gone
                 var expired = SportsTracking.Expired(fresh, Tracked, CopyFinalSeen(), now);
                 if (expired.Count > 0)

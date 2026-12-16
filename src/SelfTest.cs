@@ -23,6 +23,36 @@ namespace TaskbarWidgets
         static readonly List<string> Lines = new List<string>();
         static int passed, failed;
 
+        /// <summary>A stand-in Canvas server on this PC: a wrong token gets 401, a token it can't parse 500, a feed link 404.
+        /// Points Canvas's API at it (http) until the caller stops it.</summary>
+        static HttpListener CanvasStandIn(out string school)
+        {
+            var standIn = new HttpListener();
+            int standInPort = 0;
+            for (int tries = 0; tries < 20 && !standIn.IsListening; tries++)
+            {
+                standInPort = new Random().Next(42000, 52000);
+                standIn = new HttpListener();
+                standIn.Prefixes.Add("http://localhost:" + standInPort + "/");
+                try { standIn.Start(); } catch (HttpListenerException) { }
+            }
+            var listener = standIn;
+            new System.Threading.Thread(() =>
+            {
+                while (listener.IsListening)
+                {
+                    HttpListenerContext c;
+                    try { c = listener.GetContext(); } catch { return; }
+                    string auth = c.Request.Headers["Authorization"] ?? "";
+                    c.Response.StatusCode = c.Request.Url.AbsolutePath.StartsWith("/feeds/") ? 404 : auth.StartsWith("Bearer 0000~") ? 500 : 401;
+                    c.Response.Close();
+                }
+            }) { IsBackground = true }.Start();
+            school = "localhost:" + standInPort;
+            CanvasSource.ApiScheme = "http://";
+            return standIn;
+        }
+
         static void Group(string name) { Lines.Add(""); Lines.Add("== " + name); }
         /// <summary>The whole text of a TextBlock, also when it is made of coloured pieces (Runs).</summary>
         static string RunText(TextBlock t) { return t == null ? null : t.Inlines.Count == 0 ? t.Text : string.Concat(t.Inlines.OfType<System.Windows.Documents.Run>().Select(r => r.Text)); }
@@ -414,7 +444,7 @@ namespace TaskbarWidgets
 
         public static WxState CannedWeather(bool busy)
         {
-            var s = new WxState { Imperial = true, Place = "Springfield, Texas", LocKey = "x", MarineDistKm = 222 };
+            var s = new WxState { Imperial = true, Place = "Springfield, Illinois", LocKey = "x", MarineDistKm = 222 };
             s.Wx = J.Parse("{'current': {'temperature_2m': 67.4, 'apparent_temperature': 65.1, 'relative_humidity_2m': 41, 'dew_point_2m': 43.2,"
                 + "'wind_speed_10m': 5.2, 'wind_direction_10m': 62, 'wind_gusts_10m': 13.4, 'weather_code': 2, 'pressure_msl': 1015.2,"
                 + "'uv_index': 0.4, 'visibility': 24140, 'cloud_cover': 35},"
@@ -833,8 +863,8 @@ namespace TaskbarWidgets
         static void TestCanvas()
         {
             Group("Canvas: addresses and links");
-            Check(CanvasLogic.NormalizeDomain("canvas.example.edu") == "canvas.example.edu" && CanvasLogic.NormalizeDomain(" https://Canvas.EXAMPLE.edu/courses/12?x=1 ") == "canvas.example.edu"
-                  && CanvasLogic.NormalizeDomain("http://example.instructure.com/") == "example.instructure.com", "addresses are cleaned up (https://, paths, capitals, spaces)");
+            Check(CanvasLogic.NormalizeDomain("canvas.example.edu") == "canvas.example.edu" && CanvasLogic.NormalizeDomain(" https://Canvas.Example.edu/courses/12?x=1 ") == "canvas.example.edu"
+                  && CanvasLogic.NormalizeDomain("http://school.instructure.com/") == "school.instructure.com", "addresses are cleaned up (https://, paths, capitals, spaces)");
             Check(CanvasLogic.NormalizeDomain("") == null && CanvasLogic.NormalizeDomain(null) == null && CanvasLogic.NormalizeDomain("canvas") == null
                   && CanvasLogic.NormalizeDomain("my canvas.edu") == null && CanvasLogic.NormalizeDomain("canvas..edu") == null && CanvasLogic.NormalizeDomain("-x.edu") == null
                   && CanvasLogic.NormalizeDomain("javascript:alert(1)") == null, "nonsense addresses are refused");
@@ -939,17 +969,21 @@ namespace TaskbarWidgets
             hc.ClosePanel(false);
             hc.Shutdown();
 
-            Group("Canvas: your school's server (fake token, nothing changes)");
+            Group("Canvas: a stand-in school server on this PC (fake token, nothing leaves the machine)");
+            string school;
+            var standIn = CanvasStandIn(out school);
             Exception refused = null; string who = null;
-            try { who = CanvasSource.Check("canvas.example.edu", "12345~aBcDeFgHiJkLmNoPqRsTuVwXyZaBcDeFgHiJkLmNoPqRsTuVwXyZaBcDeFgHiJkLmN"); } catch (Exception e) { refused = e; }
+            try { who = CanvasSource.Check(school, "12345~aBcDeFgHiJkLmNoPqRsTuVwXyZaBcDeFgHiJkLmNoPqRsTuVwXyZaBcDeFgHiJkLmN"); } catch (Exception e) { refused = e; }
             Check(refused is CanvasSource.AuthException, "a wrong token is reported as refused, not as a crash (" + (refused == null ? "accepted?! " + who : refused.GetType().Name) + ")");
             Exception bad = null;
             try { CanvasSource.Check("no-such-host.invalid", "12345~aBcDeFgHiJkLmNoPqRsTuVwXyZaBcDeFgHiJkLmNoPqRsTuVwXyZaBcDeFgHiJkLmN"); } catch (Exception e) { bad = e; }
             Check(bad is WebException && !(bad.Message ?? "").Contains("aBcDeF"), "an unreachable address is reported as unreachable, without the token in the message");
             Exception odd = null;
-            try { CanvasSource.Check("canvas.example.edu", "0000~ThisIsNotARealTokenItIsOnlyForTheSelfTest0000"); } catch (Exception e) { odd = e; }
+            try { CanvasSource.Check(school, "0000~ThisIsNotARealTokenItIsOnlyForTheSelfTest0000"); } catch (Exception e) { odd = e; }
             Check(odd is WebException && CanvasSetupDialog.Explain("canvas.example.edu", odd).Contains("whole token"),
                   "a malformed token that makes Canvas error out is explained as a token problem: \"" + CanvasSetupDialog.Explain("canvas.example.edu", odd) + "\"");
+            CanvasSource.ApiScheme = "https://";
+            try { standIn.Stop(); standIn.Close(); } catch { }
         }
 
         public const string SampleFeed =
@@ -969,7 +1003,7 @@ namespace TaskbarWidgets
             Group("Canvas calendar feed: reading it");
             const string D = "canvas.example.edu";
             Check(CanvasLogic.NormalizeFeedUrl("https://canvas.example.edu/feeds/calendars/user_AbC123xyz.ics") == "https://canvas.example.edu/feeds/calendars/user_AbC123xyz.ics"
-                  && CanvasLogic.NormalizeFeedUrl(" webcal://Canvas.EXAMPLE.edu/feeds/calendars/user_AbC123xyz.ics ") == "https://canvas.example.edu/feeds/calendars/user_AbC123xyz.ics"
+                  && CanvasLogic.NormalizeFeedUrl(" webcal://Canvas.Example.edu/feeds/calendars/user_AbC123xyz.ics ") == "https://canvas.example.edu/feeds/calendars/user_AbC123xyz.ics"
                   && CanvasLogic.NormalizeFeedUrl("\"https://canvas.example.edu/feeds/calendars/user_AbC123xyz.ics\"") != null, "feed links accepted (webcal://, quotes, spaces, capitals)");
             Check(CanvasLogic.NormalizeFeedUrl("http://canvas.example.edu/feeds/calendars/user_a.ics") == null && CanvasLogic.NormalizeFeedUrl("https://canvas.example.edu/calendar") == null
                   && CanvasLogic.NormalizeFeedUrl("https://canvas.example.edu/feeds/calendars/../../x.ics") == null && CanvasLogic.NormalizeFeedUrl("user_a.ics") == null
@@ -1028,11 +1062,15 @@ namespace TaskbarWidgets
             hc.ClosePanel(false);
             hc.Shutdown();
 
-            Group("Canvas calendar feed: your school's server (made-up link)");
-            const string fake = "https://canvas.example.edu/feeds/calendars/user_SelfTestNotARealFeedLink0000000000000000.ics";
+            Group("Canvas calendar feed: the stand-in school server (made-up link)");
+            string school;
+            var standIn = CanvasStandIn(out school);
+            string fake = "http://" + school + "/feeds/calendars/user_SelfTestNotARealFeedLink0000000000000000.ics";
             Exception err = null;
             try { CanvasSource.CheckFeed(fake); } catch (Exception e) { err = e; }
             Check(err is CanvasSource.FeedRefusedException, "a made-up link is reported as 'not valid', not as a crash or a network problem (" + (err == null ? "accepted?!" : err.GetType().Name) + ")");
+            CanvasSource.ApiScheme = "https://";
+            try { standIn.Stop(); standIn.Close(); } catch { }
             Check(CanvasSetupDialog.Explain("canvas.example.edu", err).Contains("Calendar Feed"), "…with how to get the right one: \"" + CanvasSetupDialog.Explain("canvas.example.edu", err) + "\"");
             Exception off = null;
             try { CanvasSource.CheckFeed("https://no-such-host.invalid/feeds/calendars/user_SelfTestNotARealFeedLink0000.ics"); } catch (Exception e) { off = e; }
@@ -1108,10 +1146,10 @@ namespace TaskbarWidgets
             Group("radar: map maths");
             var z0 = RadarMath.Pixel(0, 0, 0);
             Check(Math.Abs(z0.X - 128) < 1e-6 && Math.Abs(z0.Y - 128) < 1e-6, "0°,0° is the middle of the world map");
-            var cs = RadarMath.Pixel(39.781, -89.650, 7);
-            Check((int)(cs.X / 256) == 29 && (int)(cs.Y / 256) == 52, "Springfield is in tile 29/52 at zoom 7 (" + (int)(cs.X / 256) + "/" + (int)(cs.Y / 256) + ")");
+            var cs = RadarMath.Pixel(39.799, -89.644, 7);
+            Check((int)(cs.X / 256) == 32 && (int)(cs.Y / 256) == 48, "Springfield, IL is in tile 32/48 at zoom 7 (" + (int)(cs.X / 256) + "/" + (int)(cs.Y / 256) + ")");
             Check(!double.IsNaN(RadarMath.Pixel(90, 0, 7).Y) && !double.IsInfinity(RadarMath.Pixel(-90, 0, 7).Y), "the poles don't make infinities");
-            var tiles = RadarMath.Tiles(39.781, -89.650, 7, 500, 270);
+            var tiles = RadarMath.Tiles(39.799, -89.644, 7, 500, 270);
             bool covered = true;
             foreach (var pt in new[] { new Point(0, 0), new Point(499, 0), new Point(0, 269), new Point(499, 269), new Point(250, 135) })
                 if (!tiles.Any(t => pt.X >= t[2] && pt.X < t[2] + 256 && pt.Y >= t[3] && pt.Y < t[3] + 256)) covered = false;
@@ -1212,7 +1250,7 @@ namespace TaskbarWidgets
                 var st = CannedWeather(false);
                 st.Wx = HourlyWeather(80, false);
                 ((Dictionary<string, object>)J.Get(st.Wx, "current"))["weather_code"] = 2;
-                st.Lat = 39.781; st.Lon = -89.650;
+                st.Lat = 39.799; st.Lon = -89.644;
                 var pp = new PanelBuilder(WeatherPanel.Width);
                 WeatherPanel.Build(pp, st);
                 var texts = FindAll<TextBlock>(pp.Root).Select(t => t.Text).ToList();
@@ -1293,7 +1331,7 @@ namespace TaskbarWidgets
                     if (url.Contains("/v2/radar/f5/")) return Encoding.UTF8.GetBytes("<html>not an image</html>");   // one broken frame
                     return png;
                 };
-                var live = new RadarView(39.781, -89.650, 500, 270);
+                var live = new RadarView(39.799, -89.644, 500, 270);
                 for (int t = 0; t < 200 && !live.Ready; t++) Pump(50);
                 Check(live.Ready && live.FrameCount == 13 && live.CurrentFrame == 12, "13 frames loaded, starting on the newest (" + live.FrameCount + ", at " + live.CurrentFrame + ")");
                 Check(RadarCache.CachedCount > 0 && RadarCache.CachedCount <= 2 * 6 + 13 * 6, "tiles cached (" + RadarCache.CachedCount + ")");
@@ -1311,7 +1349,7 @@ namespace TaskbarWidgets
                 for (int k = 0; k <= RadarView.HoldFrames; k++) live.Advance();
                 Check(live.CurrentFrame == 0, "unpaused: plays again");
                 int before = fetches;
-                var again = new RadarView(39.781, -89.650, 500, 270);
+                var again = new RadarView(39.799, -89.644, 500, 270);
                 for (int t = 0; t < 200 && !again.Ready; t++) Pump(50);
                 again.Stop();
                 Check(again.FrameCount == 13 && fetches - before <= 13, "re-opening the pop-up reuses what's downloaded (" + (fetches - before) + " new fetches, only the broken tiles)");
@@ -1404,7 +1442,7 @@ namespace TaskbarWidgets
             Check(SportsLogic.Parse(null, "ncaaf").Count == 0 && SportsLogic.Parse(J.Parse("{'events': 5}"), "ncaaf").Count == 0 && SportsLogic.Parse(board, "nope").Count == 0,
                   "no reply / wrong shape / unknown league: nothing");
             {
-                var bowl = SportsLogic.Parse(SportsBoard(SportsEvent("701", "pre", "Dec 31", "TState", "", "USC", "", nowUtc.AddDays(2)).Replace("'competitions': [{", "'competitions': [{'neutralSite': true, ")), "ncaaf");
+                var bowl = SportsLogic.Parse(SportsBoard(SportsEvent("701", "pre", "Dec 31", "AWAY", "", "HOME", "", nowUtc.AddDays(2)).Replace("'competitions': [{", "'competitions': [{'neutralSite': true, ")), "ncaaf");
                 var ppd = SportsLogic.Parse(SportsBoard(SportsEvent("702", "post", "Postponed", "AA", "0", "HH", "0", nowUtc).Replace("'state': 'post'", "'state': 'post', 'completed': false")), "ncaaf");
                 var fin = SportsLogic.Parse(SportsBoard(SportsEvent("703", "post", "Final", "AA", "0", "HH", "0", nowUtc).Replace("'state': 'post'", "'state': 'post', 'completed': true")), "ncaaf");
                 Check(bowl.Count == 1 && bowl[0].Neutral && !games[0].Neutral, "bowl game at a neutral site is marked (shown as 'vs', not '@')");
@@ -1566,13 +1604,14 @@ namespace TaskbarWidgets
             Check(src.Tracked.Count == SportsTracking.MaxTracked && src.IsTracked("ncaaf:9019") && !src.IsTracked("ncaaf:9000"), "at most " + SportsTracking.MaxTracked + " tracked; the oldest go first");
             src.UntrackAll();
             Check(src.Tracked.Count == 0, "stop tracking all");
-            Check(src.Teams.SequenceEqual(SportsSource.DefaultTeams) && src.Teams.Contains("ncaaf:333") && src.Teams.Contains("ncaam:333")
-                  && src.TeamName("ncaaf:333") == "Springfield Tigers (football)", "Springfield State (football and basketball) followed from the start");
-            var tigers = new SportsTeam { Id = "333", Name = "Springfield Tigers", Abbr = "TState" };
-            Check(src.IsFavorite("ncaaf", tigers) && src.IsFavorite("ncaam", tigers) && !src.IsFavorite("nba", tigers), "…in those two leagues only");
-            foreach (string d in SportsSource.DefaultTeams) src.RemoveFavorite(d);
-            Check(src.Teams.Count == 0, "unfollowing them sticks (the defaults don't come back)");
+            Check(src.Teams.Count == 0 && SportsSource.DefaultTeams.Length == 0, "no teams followed until you pick some");
             var lsu = src.State.Find("ncaaf:401").Home;
+            cfg.Set("settings", "sports", "teams", new List<object> { "ncaaf:" + lsu.Id });
+            Check(src.TeamName("ncaaf:" + lsu.Id) == "ncaaf:" + lsu.Id && src.IsFavorite("ncaaf", lsu) && !src.IsFavorite("nba", lsu), "a team followed by id only, in that league only…");
+            clock = clock.AddHours(1); src.EnsureFresh();
+            Check(src.TeamName("ncaaf:" + lsu.Id) == "LSU Team", "…gets its name from the next scoreboard (" + src.TeamName("ncaaf:" + lsu.Id) + ")");
+            src.RemoveFavorite("ncaaf:" + lsu.Id);
+            Check(src.Teams.Count == 0, "unfollowing it sticks");
             src.SetFavorite("ncaaf", lsu, true); src.SetFavorite("nope", lsu, true); src.SetFavorite("ncaaf", new SportsTeam(), true);
             Check(src.Teams.SequenceEqual(new[] { "ncaaf:" + lsu.Id }) && src.TeamName("ncaaf:" + lsu.Id) == "LSU Team" && src.IsFavorite("ncaaf", lsu), "following a team (with its name for the menu)");
             src.RemoveFavorite("ncaaf:" + lsu.Id);
@@ -1592,12 +1631,13 @@ namespace TaskbarWidgets
             var hs = NewHost(sw);
             var ss = SportsSource.For(hs);
             ss.UtcNow = () => nowUtc;
-            // the default team (Springfield State) plays in made-up games below only when a test wants it to
-            var tigerGame = SportsLogic.Parse(SportsBoard(SportsEvent("901", "in", "2:00 - 1st", "OPP", "3", "EXAMPLE", "7", nowUtc)), "ncaaf")[0];
-            tigerGame.Home.Id = "333";
-            var tigerState = new SportsState(); tigerState.Games["ncaaf"] = new List<SportsGame> { tigerGame };
-            ss.SetTestState(tigerState); hs.UpdateNow(sw);
-            Check(FindAll<StackPanel>(sw.View).Any(p => (p.Tag as string) == "bar:ncaaf:901"), "a live Springfield State game is on the bar without tracking anything");
+            // a followed team plays in made-up games below only when a test wants it to
+            var favGame = SportsLogic.Parse(SportsBoard(SportsEvent("901", "in", "2:00 - 1st", "OPP", "3", "FAV", "7", nowUtc)), "ncaaf")[0];
+            favGame.Home.Id = "9245";
+            hs.Config.Set("settings", "sports", "teams", new List<object> { "ncaaf:9245" });
+            var favState = new SportsState(); favState.Games["ncaaf"] = new List<SportsGame> { favGame };
+            ss.SetTestState(favState); hs.UpdateNow(sw);
+            Check(FindAll<StackPanel>(sw.View).Any(p => (p.Tag as string) == "bar:ncaaf:901"), "a live game of a followed team is on the bar without tracking anything");
             hs.Config.Set("settings", "sports", "teams", new List<object>());
             var state = new SportsState();
             state.Games["ncaaf"] = SportsLogic.Parse(board, "ncaaf");

@@ -412,6 +412,9 @@ namespace TaskbarWidgets.Widgets
         }
 
         // ---- talking to Canvas ----------------------------------------------------------------------
+        /// <summary>Always https; the self-test points it at a local stand-in (http://localhost) instead of a real school.</summary>
+        internal static string ApiScheme = "https://";
+
         public class AuthException : Exception { public AuthException() : base("Canvas refused the access token") { } }
 
         /// <summary>GET with the token in the Authorization header, following Canvas's paging (same site
@@ -419,7 +422,7 @@ namespace TaskbarWidgets.Widgets
         static List<object> GetAll(string domain, string token, string pathAndQuery, int maxPages = 5)
         {
             var all = new List<object>();
-            string url = "https://" + domain + pathAndQuery;
+            string url = ApiScheme + domain + pathAndQuery;
             for (int page = 0; page < maxPages && url != null; page++)
             {
                 var req = (HttpWebRequest)WebRequest.Create(url);
