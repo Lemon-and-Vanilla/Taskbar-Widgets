@@ -5,7 +5,14 @@ Open problems are in `KNOWN-ISSUES.md`; keep it current.
 
 - **This folder is the source of truth.** The owner's running copy (its exe and
   `config.json`) lives in another folder, named in `CLAUDE.local.md`. Change the
-  code here; copy a finished build there only when the owner says so.
+  code here; install a finished build there only when the owner says so.
+- **Install:** `install.ps1` builds, runs the self-test, stops on any failure,
+  then asks, quits the running widgets, keeps the old exe as
+  `TaskbarWidgets.prev.exe`, copies the new one in and starts it. It never
+  touches `config.json`. The target folder is read from the git-ignored
+  `install-target.txt` (one line). `-TestOnly` stops after the test; `-Yes`
+  skips its question, for when the owner has already said yes in chat (Claude's
+  shell can't answer it). Use this, not plain `build.cmd`, for the running copy.
 - **Build:** `build.cmd nostart` writes `TaskbarWidgets.new.exe` and leaves the
   running app alone. Plain `build.cmd` force-closes the running widgets and swaps
   in the new build: only when the owner says so.

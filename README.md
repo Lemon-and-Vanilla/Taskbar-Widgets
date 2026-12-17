@@ -67,6 +67,7 @@ taskbar has its own colours (`Theme` in `src\Core.cs`).
 | `detach.stamp` | A small marker the app uses when it restarts itself. Leave it. |
 | `fonts\` | Montserrat, the font the pop-ups use (free licence in `OFL.txt`). Without it they fall back to Segoe UI. |
 | `build.cmd` | Rebuilds the exe from `src\` and restarts it. |
+| `install.ps1` | Builds, runs the self-test, and only if it all passes (and you say yes) installs the new build where the widgets run, keeping the old one as `TaskbarWidgets.prev.exe`. |
 | `src\` | The source code. `src\Widgets\` holds one file per widget. |
 
 Running the checks below creates `selftest-results.txt`, `selftest.log` and a snapshot folder.
