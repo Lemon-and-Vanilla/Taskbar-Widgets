@@ -19,3 +19,21 @@ Open problems are in `KNOWN-ISSUES.md`; keep it current.
 - **`config.json` holds the owner's settings** (location, Canvas link, keybinds)
   and is never committed. Both PCs share it through OneDrive, so both should run
   the same build.
+
+## Look and feel
+
+- **Every pop-up uses Lumen**, the owner's own design system (`src/Lumen.cs`):
+  pop-ups, menus, dialogs, Settings and tooltips. Build new pop-up UI with
+  `Lumen.*`, not `Theme.*` (`Theme` is only for the strip on the taskbar).
+- **Data keeps its colours.** Graphs, meters, channel sliders and their headings,
+  weather symbols and the green football field stay coloured; panels, text,
+  buttons and menus stay plain Lumen. (The owner tried all-Lumen blue and
+  preferred the colour.)
+
+## Widgets that depend on other apps
+
+- **Clipper** reads the hidden `ClipperAgent` window that the owner's own clipping
+  app makes. Its title is light, word, detail and problem, tab separated; the
+  word "Buffering" means recording. "Clipper" is a working title: if the app is
+  renamed, or its window or words change, this widget stops working. Check those
+  first when it disappears or never says "recording".
