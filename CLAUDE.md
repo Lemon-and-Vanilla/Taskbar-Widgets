@@ -1,0 +1,21 @@
+# Taskbar Widgets
+
+C# 5 / WPF on .NET Framework, compiled by the csc that ships with Windows.
+Open problems are in `KNOWN-ISSUES.md`; keep it current.
+
+- **This folder is the source of truth.** The owner's running copy (its exe and
+  `config.json`) lives in another folder, named in `CLAUDE.local.md`. Change the
+  code here; copy a finished build there only when the owner says so.
+- **Build:** `build.cmd nostart` writes `TaskbarWidgets.new.exe` and leaves the
+  running app alone. Plain `build.cmd` force-closes the running widgets and swaps
+  in the new build: only when the owner says so.
+- **Test:** `TaskbarWidgets.new.exe --selftest` (about 30 s) writes
+  `selftest-results.txt`; the first line should read "passed N, failed 0".
+  Every fix gets a check.
+- **Tests never contact real servers that belong to someone.** Use a stand-in on
+  localhost (see `CanvasStandIn` in `src/SelfTest.cs`).
+- **The app has no window to close:** quit from its ⋯ menu, or
+  `taskkill /PID <id> /F`.
+- **`config.json` holds the owner's settings** (location, Canvas link, keybinds)
+  and is never committed. Both PCs share it through OneDrive, so both should run
+  the same build.
