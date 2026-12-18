@@ -1497,7 +1497,7 @@ namespace TaskbarWidgets
             string start = startUtc.ToString("yyyy-MM-ddTHH:mm", CultureInfo.InvariantCulture) + "Z";
             Func<string, string, string, string, string> team = (abbr, score, ha, tid) =>
                 "{'homeAway': '" + ha + "', 'score': '" + score + "', 'curatedRank': {'current': " + (abbr == "TEX" ? "6" : "99") + "}, 'records': [{'summary': '7-2'}],"
-                + "'linescores': [" + string.Join(", ", Enumerable.Repeat("{'value': 3}", SportsPeriods).ToArray()) + "],"
+                + "'linescores': [" + string.Join(", ", Enumerable.Range(0, SportsPeriods).Select(i => i == 0 ? "{'value': 7}" : "{'value': 3}").ToArray()) + "],"
                 + "'team': {'id': '" + tid + "', 'abbreviation': '" + abbr + "', 'displayName': '" + abbr + " Team', 'shortDisplayName': '" + abbr + "', 'color': '0a2240',"
                 + "'logo': 'https://a.espncdn.com/i/teamlogos/ncaa/500/" + tid + ".png'" + extraTeam + "}}";
             int hid = 100 + Math.Abs(home.GetHashCode() % 800), aid = 100 + Math.Abs(away.GetHashCode() % 800) + 1000;
