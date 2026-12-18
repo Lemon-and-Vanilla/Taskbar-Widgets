@@ -254,9 +254,9 @@ namespace TaskbarWidgets
         /// say, or names one Windows doesn't know. (JSON is always UTF-8; a plain-text page may not be.)</summary>
         public static Encoding CharsetOf(string contentType)
         {
-            var m = System.Text.RegularExpressions.Regex.Match(contentType ?? "", @"charset\s*=\s*""?([A-Za-z0-9_.:-]+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            var m = System.Text.RegularExpressions.Regex.Match(contentType ?? "", @"charset\s*=\s*""?([A-Za-z0-9_.:-]+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
             if (!m.Success || (contentType ?? "").IndexOf("json", StringComparison.OrdinalIgnoreCase) >= 0) return Encoding.UTF8;   // JSON is UTF-8 by definition, whatever the header claims
-            try { return Encoding.GetEncoding(m.Groups[1].Value); } catch { return Encoding.UTF8; }
+            try { return Encoding.GetEncoding(m.Groups[1].Value.ToLowerInvariant()); } catch { return Encoding.UTF8; }   // invariant: on a Turkish PC "ISO" would become "ıso"
         }
 
         public static string GetString(string url, int timeoutMs)

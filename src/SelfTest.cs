@@ -3577,7 +3577,7 @@ namespace TaskbarWidgets
 
             var applied = new List<string>();
             var gate = new System.Threading.ManualResetEvent(false);
-            var cmd = new VolumeCommander(delegate(float? l, bool? m) { gate.WaitOne(2000); lock (applied) applied.Add((l.HasValue ? l.Value.ToString("0.00") : "-") + "/" + (m.HasValue ? m.Value.ToString() : "-")); });
+            var cmd = new VolumeCommander(delegate(float? l, bool? m) { gate.WaitOne(2000); lock (applied) applied.Add((l.HasValue ? l.Value.ToString("0.00", CultureInfo.InvariantCulture) : "-") + "/" + (m.HasValue ? m.Value.ToString() : "-")); });
             for (int i = 1; i <= 50; i++) cmd.Request(i / 50f, null);   // a fast drag: 50 changes while the first is still in flight
             cmd.Request(null, true);
             gate.Set();
@@ -3590,7 +3590,7 @@ namespace TaskbarWidgets
             var vol = new AppVolumeReading { Found = true, Level = 0.5f, Muted = false };
             var sets = new List<string>();
             sp2.ReadVolumeFn = delegate(string n) { return vol; };
-            sp2.SetVolumeFn = delegate(string n, float? l, bool? m) { lock (sets) sets.Add((l.HasValue ? l.Value.ToString("0.00") : "-") + "/" + (m.HasValue ? m.Value.ToString() : "-")); return true; };
+            sp2.SetVolumeFn = delegate(string n, float? l, bool? m) { lock (sets) sets.Add((l.HasValue ? l.Value.ToString("0.00", CultureInfo.InvariantCulture) : "-") + "/" + (m.HasValue ? m.Value.ToString() : "-")); return true; };
             sp2.SetTestState(new SpotifyState { Present = true, Playing = true, Title = "Song" });
             h2.UpdateNow(sp2);
             sp2.ReadVolume();

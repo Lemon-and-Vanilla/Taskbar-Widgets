@@ -33,6 +33,20 @@ namespace TaskbarWidgets
             };
             Http.Init();
 
+            // tests only: "--culture de-DE" runs them as a PC with another number format (comma decimals), to catch text that depends on it
+            int ci = Array.IndexOf(args, "--culture");
+            if ((selfTest || snapshot) && ci >= 0 && ci + 1 < args.Length)
+            {
+                try
+                {
+                    var culture = System.Globalization.CultureInfo.GetCultureInfo(args[ci + 1]);
+                    System.Globalization.CultureInfo.DefaultThreadCurrentCulture = culture;
+                    System.Globalization.CultureInfo.DefaultThreadCurrentUICulture = culture;
+                    System.Threading.Thread.CurrentThread.CurrentCulture = culture;
+                    System.Threading.Thread.CurrentThread.CurrentUICulture = culture;
+                }
+                catch { }
+            }
             if (selfTest) return SelfTest.RunTests(dir);
             if (snapshot) return SelfTest.RunSnapshot(dir, args.Contains("--live"));
 
