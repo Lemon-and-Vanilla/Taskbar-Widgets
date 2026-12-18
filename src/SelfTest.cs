@@ -1965,6 +1965,56 @@ namespace TaskbarWidgets
             Check(txt("elapsed") == "0:03", "a new song starts its playhead from its own spot (" + txt("elapsed") + ")");
             hp.Shutdown();
 
+            Group("Spotify pop-up: shuffle and repeat");
+            Check(SpotifyState.NextRepeat(SpotifyState.RepeatOff) == SpotifyState.RepeatAll && SpotifyState.NextRepeat(SpotifyState.RepeatAll) == SpotifyState.RepeatOne
+                && SpotifyState.NextRepeat(SpotifyState.RepeatOne) == SpotifyState.RepeatOff && SpotifyState.NextRepeat(null) == SpotifyState.RepeatAll, "repeat goes off → all → this song → off, as in Spotify");
+            var sm = new SpotifyNowPlaying();
+            var hm = NewHost(sm);
+            var cmds = new List<int>();
+            sm.CommandHook = w => cmds.Add(w);
+            Func<bool?, int?, SpotifyState> modes = (sh, rp) => new SpotifyState { Present = true, Playing = true, Title = "Song", Artist = "A", Shuffle = sh, Repeat = rp, CanShuffle = sh != null, CanRepeat = rp != null };
+            Func<int, Grid> btn = which => FindAll<Grid>(hm.LastPanelRoot).FirstOrDefault(g => (g.Tag as int?) == which);
+            Func<int, bool> lit = which => btn(which) != null && FindAll<System.Windows.Shapes.Ellipse>(btn(which)).Any(e => (e.Tag as string) == "on");
+            Func<int, string> tip = which => btn(which) == null ? null : btn(which).ToolTip as string;
+            sm.SetTestState(modes(false, SpotifyState.RepeatOff)); hm.UpdateNow(sm);
+            hm.TogglePanel(sm);
+            var order = btn(1) == null ? new List<int>() : ((Panel)btn(1).Parent).Children.OfType<Grid>().Where(g => g.Tag is int).Select(g => (int)g.Tag).ToList();
+            Check(order.SequenceEqual(new[] { 3, 0, 1, 2, 4 }), "shuffle, previous, play, next, repeat (" + string.Join(",", order) + ")");
+            Check(!lit(3) && !lit(4) && tip(3) == "Turn on shuffle" && tip(4) == "Repeat all", "both off: grey, no dot; tooltips say what a click does");
+            click(btn(3));
+            Check(cmds.SequenceEqual(new[] { 3 }) && sm.State.Shuffle == true && lit(3) && tip(3) == "Turn off shuffle", "clicking shuffle: sent, and shown on at once (green with a dot)");
+            sm.SetTestState(modes(false, SpotifyState.RepeatOff)); hm.UpdateNow(sm);
+            Check(sm.State.Shuffle == true && lit(3), "Spotify hasn't caught up yet: stays on, no flicker");
+            sm.SetTestState(modes(true, SpotifyState.RepeatOff)); hm.UpdateNow(sm);
+            Check(sm.State.Shuffle == true, "Spotify agrees");
+            sm.SetTestState(modes(false, SpotifyState.RepeatOff)); hm.UpdateNow(sm);
+            Check(sm.State.Shuffle == false && !lit(3), "shuffle turned off in Spotify itself: the pop-up follows");
+            cmds.Clear();
+            click(btn(4));
+            Check(cmds.SequenceEqual(new[] { 4 }) && sm.State.Repeat == SpotifyState.RepeatAll && lit(4) && tip(4) == "Repeat this song", "repeat, first click: repeat all");
+            sm.SetTestState(modes(false, SpotifyState.RepeatAll)); hm.UpdateNow(sm);
+            click(btn(4));
+            var oneIcon = Geometry.Parse(SpotifyNowPlaying.RepeatOneIcon).ToString();
+            Check(sm.State.Repeat == SpotifyState.RepeatOne && lit(4) && tip(4) == "Turn off repeat" && FindAll<System.Windows.Shapes.Path>(btn(4)).Any(x => x.Data.ToString() == oneIcon),
+                "second click: repeat this song, drawn with a 1");
+            sm.SetTestState(modes(false, SpotifyState.RepeatOne)); hm.UpdateNow(sm);
+            click(btn(4));
+            Check(sm.State.Repeat == SpotifyState.RepeatOff && !lit(4) && cmds.Count == 3, "third click: off again");
+            SpotifyNowPlaying.OptimisticSeconds = 0.3;
+            sm.SetTestState(modes(false, SpotifyState.RepeatOff)); hm.UpdateNow(sm);
+            click(btn(3));
+            Pump(400);
+            sm.SetTestState(modes(false, SpotifyState.RepeatOff)); hm.UpdateNow(sm);
+            Check(sm.State.Shuffle == false && !lit(3), "Spotify ignored the click: after a moment the real state shows");
+            SpotifyNowPlaying.OptimisticSeconds = 2.5;
+            Check(SpotifyNowPlaying.WithPlaying(modes(true, SpotifyState.RepeatOne), false, DateTime.UtcNow).Shuffle == true
+                && SpotifyNowPlaying.WithPlaying(modes(true, SpotifyState.RepeatOne), false, DateTime.UtcNow).Repeat == SpotifyState.RepeatOne, "play / pause keeps shuffle and repeat");
+            sm.SetTestState(modes(null, null)); hm.UpdateNow(sm);
+            Check(btn(3) == null && btn(4) == null && btn(1) != null, "Spotify doesn't say (or won't let them change): no shuffle or repeat buttons");
+            cmds.Clear();
+            NoThrow("shuffle / repeat with Spotify closed does nothing", delegate { sm.SetTestState(new SpotifyState()); hm.UpdateNow(sm); });
+            hm.Shutdown();
+
             Group("Windows' change notifications (your Spotify, read only)");
             var live = new SpotifyNowPlaying();
             var hl = NewHost(live);
@@ -4807,7 +4857,7 @@ namespace TaskbarWidgets
                     foreach (var s in h.Sections) { s.X = null; }
                     WeatherSource.For(h).SetTestState(CannedWeather(true));
                     if (spotify != null) spotify.SetTestState(new SpotifyState { Present = true, Playing = true, Title = "A Fairly Long Song Title (Remastered 2011)", Artist = "Some Artist feat. Another Artist",
-                        DurationSec = 206.5, PositionSec = 83, PositionAtUtc = DateTime.UtcNow, CanSeek = true });
+                        DurationSec = 206.5, PositionSec = 83, PositionAtUtc = DateTime.UtcNow, CanSeek = true, Shuffle = true, Repeat = SpotifyState.RepeatOff, CanShuffle = true, CanRepeat = true });
                     foreach (var w in h.Widgets) w.Refresh();   // views only: no real fetch may replace the test data
                     h.Relayout();
                     Pump(700);

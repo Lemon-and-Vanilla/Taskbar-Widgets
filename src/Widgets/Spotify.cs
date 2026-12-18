@@ -34,6 +34,19 @@ namespace TaskbarWidgets.Widgets
         public DateTime PositionAtUtc;   // when PositionSec was true; while playing it moves on from there
         public bool CanSeek;
 
+        // shuffle and repeat, as Spotify reports them (null = not known). Repeat: 0 off, 1 this song, 2 all.
+        public bool? Shuffle;
+        public int? Repeat;
+        public bool CanShuffle, CanRepeat;
+
+        public const int RepeatOff = 0, RepeatOne = 1, RepeatAll = 2;
+
+        /// <summary>What a click on repeat changes it to, as in Spotify: off → all → this song → off.</summary>
+        public static int NextRepeat(int? now)
+        {
+            return now == RepeatAll ? RepeatOne : now == RepeatOne ? RepeatOff : RepeatAll;
+        }
+
         public string TrackKey { get { return Title + "\n" + Artist + "\n" + Album; } }
 
         public SpotifyState Clone() { return (SpotifyState)MemberwiseClone(); }
@@ -87,6 +100,9 @@ namespace TaskbarWidgets.Widgets
         DateTime optimisticUntilUtc;
         /// <summary>How long to keep showing the clicked state while Spotify catches up.</summary>
         public static double OptimisticSeconds = 2.5;
+        bool? optShuffle;          // shuffle / repeat clicked in the pop-up, shown until Spotify agrees
+        int? optRepeat;
+        DateTime optModesUntilUtc;
 
         // ---- a jump from the playhead: shown at once, kept while Spotify catches up ----
         double? seekTarget;
@@ -238,8 +254,19 @@ namespace TaskbarWidgets.Widgets
                 }
                 // still under the lock: a click (FlipNow) between the check above and this write would be undone
                 SpotifyState old = state;
+                if (optShuffle != null)
+                {
+                    if (DateTime.UtcNow > optModesUntilUtc || !next.Present || next.Shuffle == optShuffle) optShuffle = null;
+                    else { next = next.Clone(); next.Shuffle = optShuffle; }
+                }
+                if (optRepeat != null)
+                {
+                    if (DateTime.UtcNow > optModesUntilUtc || !next.Present || next.Repeat == optRepeat) optRepeat = null;
+                    else { next = next.Clone(); next.Repeat = optRepeat; }
+                }
                 Changed = old.Present != next.Present || old.Playing != next.Playing || old.TrackKey != next.TrackKey
-                          || !ReferenceEquals(old.Art, next.Art);
+                          || !ReferenceEquals(old.Art, next.Art) || old.Shuffle != next.Shuffle || old.Repeat != next.Repeat
+                          || old.CanShuffle != next.CanShuffle || old.CanRepeat != next.CanRepeat;
                 state = next;
             }
             Visible = next.Present;
@@ -263,11 +290,22 @@ namespace TaskbarWidgets.Widgets
 
             GlobalSystemMediaTransportControlsSessionMediaProperties props;
             GlobalSystemMediaTransportControlsSessionPlaybackStatus status;
+            bool? shuffle = null; int? repeat = null; bool canShuffle = false, canRepeat = false;
             try
             {
                 var info = s.GetPlaybackInfo();
                 if (info == null) { ForgetArt(); return new SpotifyState(); }
                 status = info.PlaybackStatus;
+                try
+                {
+                    shuffle = info.IsShuffleActive;
+                    var mode = info.AutoRepeatMode;
+                    if (mode != null) repeat = mode.Value == Windows.Media.MediaPlaybackAutoRepeatMode.Track ? SpotifyState.RepeatOne
+                                           : mode.Value == Windows.Media.MediaPlaybackAutoRepeatMode.List ? SpotifyState.RepeatAll : SpotifyState.RepeatOff;
+                    canShuffle = info.Controls != null && info.Controls.IsShuffleEnabled && shuffle != null;
+                    canRepeat = info.Controls != null && info.Controls.IsRepeatEnabled && repeat != null;
+                }
+                catch (Exception e) { Log.Error("spotify: reading shuffle / repeat", e); }
                 props = Wait(s.TryGetMediaPropertiesAsync(), 3000);
             }
             catch (TimeoutException) { throw; }
@@ -286,7 +324,8 @@ namespace TaskbarWidgets.Widgets
             var next = new SpotifyState
             {
                 Present = true, Playing = playing, Title = title,
-                Artist = (props.Artist ?? "").Trim(), Album = (props.AlbumTitle ?? "").Trim()
+                Artist = (props.Artist ?? "").Trim(), Album = (props.AlbumTitle ?? "").Trim(),
+                Shuffle = shuffle, Repeat = repeat, CanShuffle = canShuffle, CanRepeat = canRepeat
             };
             ReadTimeline(s, next);
             LoadArt(next, props);
@@ -500,9 +539,32 @@ namespace TaskbarWidgets.Widgets
         }
 
         /// <summary>0 = previous, 1 = play/pause, 2 = next. Sent to Spotify itself, not as media keys.</summary>
+        /// <summary>0 = previous, 1 = play/pause, 2 = next, 3 = shuffle on/off, 4 = next repeat mode.
+        /// Sent to Spotify itself, not as media keys.</summary>
         void Command(int which)
         {
             if (which == 1) FlipNow();
+            bool shuffleTo = false; int repeatTo = 0;
+            if (which == 3 || which == 4)
+            {
+                var cur = state;
+                if (!cur.Present || (which == 3 ? !cur.CanShuffle : !cur.CanRepeat)) return;
+                lock (optLock)
+                {
+                    var c = state.Clone();
+                    if (which == 3) { shuffleTo = !(cur.Shuffle ?? false); optShuffle = shuffleTo; c.Shuffle = shuffleTo; }
+                    else { repeatTo = SpotifyState.NextRepeat(cur.Repeat); optRepeat = repeatTo; c.Repeat = repeatTo; }
+                    optModesUntilUtc = DateTime.UtcNow.AddSeconds(OptimisticSeconds);
+                    state = c;
+                }
+                if (Host != null)
+                {
+                    Host.NotifyUpdated(this, true);   // the pop-up shows it at once
+                    var t = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(OptimisticSeconds + 0.15) };
+                    t.Tick += delegate { t.Stop(); Host.RequestUpdate(this); };   // if Spotify never agrees, show the truth
+                    t.Start();
+                }
+            }
             if (CommandHook != null) { CommandHook(which); return; }
             var s = session;
             if (s == null) return;
@@ -510,7 +572,10 @@ namespace TaskbarWidgets.Widgets
             {
                 if (which == 0) Wait(s.TrySkipPreviousAsync(), 3000);
                 else if (which == 1) Wait(s.TryTogglePlayPauseAsync(), 3000);
-                else Wait(s.TrySkipNextAsync(), 3000);
+                else if (which == 2) Wait(s.TrySkipNextAsync(), 3000);
+                else if (which == 3) Wait(s.TryChangeShuffleActiveAsync(shuffleTo), 3000);
+                else if (which == 4) Wait(s.TryChangeAutoRepeatModeAsync(repeatTo == SpotifyState.RepeatOne ? Windows.Media.MediaPlaybackAutoRepeatMode.Track
+                    : repeatTo == SpotifyState.RepeatAll ? Windows.Media.MediaPlaybackAutoRepeatMode.List : Windows.Media.MediaPlaybackAutoRepeatMode.None), 3000);
             }, delegate { Host.RefreshNow(Plugin); });
         }
 
@@ -880,7 +945,19 @@ namespace TaskbarWidgets.Widgets
             var play = PlayButton(s.Playing);
             var next = IconButton(NextIcon, 30, "Next track", 2);
             play.Margin = new Thickness(10, 0, 10, 0);
-            foreach (var b in new[] { prev, play, next }) { DockPanel.SetDock(b, Dock.Left); controls.Children.Add(b); }
+            var buttons = new List<FrameworkElement>();
+            // shuffle and repeat sit either side, as in Spotify (only when Spotify lets them be changed)
+            if (s.Present && s.CanShuffle) { var sh = ModeButton(ShuffleIcon, s.Shuffle == true, s.Shuffle == true ? "Turn off shuffle" : "Turn on shuffle", 3); sh.Margin = new Thickness(0, 0, 6, 0); buttons.Add(sh); }
+            buttons.Add(prev); buttons.Add(play); buttons.Add(next);
+            if (s.Present && s.CanRepeat)
+            {
+                int r = s.Repeat ?? SpotifyState.RepeatOff;
+                var rp = ModeButton(r == SpotifyState.RepeatOne ? RepeatOneIcon : RepeatIcon, r != SpotifyState.RepeatOff,
+                    r == SpotifyState.RepeatAll ? "Repeat this song" : r == SpotifyState.RepeatOne ? "Turn off repeat" : "Repeat all", 4);
+                rp.Margin = new Thickness(6, 0, 0, 0);
+                buttons.Add(rp);
+            }
+            foreach (var b in buttons) { DockPanel.SetDock(b, Dock.Left); controls.Children.Add(b); }
             p.Add(controls);
 
             // volume
@@ -918,6 +995,10 @@ namespace TaskbarWidgets.Widgets
         public const string NextIcon = "M19,6 L16.6,6 L16.6,18 L19,18 Z M5,6 L5,18 L15.4,12 Z";
         public const string PlayIcon = "M8.5,5.5 L19,12 L8.5,18.5 Z";
         public const string PauseIcon = "M7,5.5 L10.6,5.5 L10.6,18.5 L7,18.5 Z M13.4,5.5 L17,5.5 L17,18.5 L13.4,18.5 Z";
+        // drawn as lines
+        public const string ShuffleIcon = "M3.5,7 L6.5,7 C11,7 13,17 17.5,17 L20.5,17 M3.5,17 L6.5,17 C11,17 13,7 17.5,7 L20.5,7 M18,4.5 L20.5,7 L18,9.5 M18,14.5 L20.5,17 L18,19.5";
+        public const string RepeatIcon = "M4.5,12 L4.5,9.5 C4.5,8.1 5.6,7 7,7 L19.5,7 M17,4.5 L19.5,7 L17,9.5 M19.5,12 L19.5,14.5 C19.5,15.9 18.4,17 17,17 L4.5,17 M7,14.5 L4.5,17 L7,19.5";
+        public const string RepeatOneIcon = RepeatIcon + " M11,10.6 L12.3,9.6 L12.3,14.4";
 
         static FrameworkElement Icon(string data, Brush fill, double size)
         {
@@ -948,6 +1029,34 @@ namespace TaskbarWidgets.Widgets
             holder.Children.Add(icon);
             holder.MouseEnter += delegate { paint.Color = ((SolidColorBrush)Lumen.Ink).Color; };
             holder.MouseLeave += delegate { paint.Color = ((SolidColorBrush)Lumen.Muted).Color; };
+            Clickable(holder, delegate { Command(which); });
+            return holder;
+        }
+
+        /// <summary>Shuffle or repeat: grey when off; Spotify green with a dot under it when on, as in Spotify.</summary>
+        FrameworkElement ModeButton(string data, bool on, string tip, int which)
+        {
+            var paint = new SolidColorBrush(((SolidColorBrush)(on ? Lumen.SpotifyGreen : Lumen.Muted)).Color);
+            var holder = new Grid { Background = Brushes.Transparent, Width = 32, Height = 38, ToolTip = tip, Tag = which };
+            var canvas = new Canvas { Width = 24, Height = 24 };
+            canvas.Children.Add(new Path
+            {
+                Data = Geometry.Parse(data), Stroke = paint, StrokeThickness = 1.9,
+                StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round
+            });
+            var icon = new Viewbox { Width = 19, Height = 19, Child = canvas, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            holder.Children.Add(icon);
+            if (on)
+                holder.Children.Add(new Ellipse
+                {
+                    Width = 4, Height = 4, Fill = Lumen.SpotifyGreen, Tag = "on",
+                    HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 2)
+                });
+            if (!on)
+            {
+                holder.MouseEnter += delegate { paint.Color = ((SolidColorBrush)Lumen.Ink).Color; };
+                holder.MouseLeave += delegate { paint.Color = ((SolidColorBrush)Lumen.Muted).Color; };
+            }
             Clickable(holder, delegate { Command(which); });
             return holder;
         }
