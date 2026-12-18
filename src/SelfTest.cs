@@ -1821,7 +1821,7 @@ namespace TaskbarWidgets
                 var b1 = SportsLogic.Parse(SportsBoard(SportsEvent("801", "in", "Top 5th", "MIL", "4", "TB", "1", nowUtc, "{'balls': 2, 'strikes': 1, 'outs': 1, 'onFirst': true}")), "mlb")[0];
                 var b2 = SportsLogic.Parse(SportsBoard(SportsEvent("801", "in", "Top 5th", "MIL", "4", "TB", "1", nowUtc, "{'balls': 3, 'strikes': 1, 'outs': 1, 'onFirst': true}")), "mlb")[0];
                 var b3 = SportsLogic.Parse(SportsBoard(SportsEvent("801", "in", "Top 5th", "MIL", "4", "TB", "1", nowUtc, "{'balls': 2, 'strikes': 1, 'outs': 1, 'onFirst': true, 'onSecond': true}")), "mlb")[0];
-                Check(b1.Signature != b2.Signature && b1.Signature != b3.Signature && b1.Signature == b1.Signature, "a new ball, or a runner moving, counts as a change (the open pop-up redraws)");
+                Check(b1.Signature != b2.Signature && b1.Signature != b3.Signature, "a new ball, or a runner moving, counts as a change (the open pop-up redraws)");
             }
             hs.ClosePanel(false);
             var calledState = new SportsState();
@@ -5186,6 +5186,35 @@ namespace TaskbarWidgets
                         spotify.Refresh();
                         Pump(300);
                         SaveBar(h, Path.Combine(outDir, "test-bar-paused.png"));
+                    }
+                    var sports = h.Widgets.OfType<SportsGames>().FirstOrDefault();
+                    if (sports != null)
+                    {
+                        // made-up games (no network, no logos) so the sports pop-up can be looked at: a live football game
+                        // tracked on the bar, a baseball game, one coming up, a final and a postponed one
+                        var oldImg = RadarCache.FetchHook;
+                        RadarCache.FetchHook = delegate(string url) { return null; };
+                        try
+                        {
+                            DateTime nu = DateTime.UtcNow;
+                            string sit = "{'downDistanceText': '3rd & 4 at UK 8', 'possession': '__POS__', 'isRedZone': true,"
+                                + "'lastPlay': {'text': 'Pass complete to the 8', 'probability': {'homeWinPercentage': 0.66}}}";
+                            var sst = new SportsState();
+                            sst.Games["ncaaf"] = SportsLogic.Parse(SportsBoard(
+                                SportsEvent("401", "in", "3:20 - 2nd", "TEX", "10", "LSU", "14", nu.AddHours(-1), sit),
+                                SportsEvent("402", "pre", "7:30 PM", "UK", "0", "FLA", "0", nu.AddHours(2)),
+                                SportsEvent("403", "post", "Final", "AA", "21", "HH", "17", nu.AddHours(-5)).Replace("'state': 'post'", "'state': 'post', 'completed': true"),
+                                SportsEvent("404", "post", "Postponed", "BB", "0", "CC", "0", nu.AddHours(-2)).Replace("'state': 'post'", "'state': 'post', 'completed': false")), "ncaaf");
+                            sst.Games["mlb"] = SportsLogic.Parse(SportsBoard(SportsEvent("801", "in", "Top 5th", "MIL", "4", "TB", "1", nu,
+                                "{'balls': 2, 'strikes': 1, 'outs': 1, 'onFirst': true, 'onThird': true, 'lastPlay': {'text': 'Single to left'}}")), "mlb");
+                            var ssrc = SportsSource.For(h);
+                            ssrc.SetTestState(sst);
+                            ssrc.Track("ncaaf:401", true); ssrc.Track("mlb:801", true);
+                            h.UpdateNow(sports);
+                            SavePanel(h, sports, Path.Combine(outDir, "test-panel-sports.png"));
+                            SaveBar(h, Path.Combine(outDir, "test-bar-sports.png"));
+                        }
+                        finally { RadarCache.FetchHook = oldImg; }
                     }
                     h.ShowMenu(spotify != null ? (Widget)spotify : h.Widgets[0]);
                     if (h.LastMenuRoot != null) SavePng(h.LastMenuRoot, Path.Combine(outDir, "test-menu.png"), Theme.B("#101010"));
