@@ -488,6 +488,11 @@ namespace TaskbarWidgets.Widgets
         DispatcherTimer timer;
         int current = -1, hold;
         bool paused, wasShown;
+        /// <summary>The radar now on screen. A pop-up that rebuilds with new data makes a new one; if the old one was paused, so is the new one.</summary>
+        static RadarView live;
+        public bool Paused { get { return paused; } }
+        /// <summary>Test hook: no radar counts as being on screen.</summary>
+        public static void ForgetLive() { live = null; }
 
         public const int FrameMs = 450, HoldFrames = 4;
 
@@ -546,7 +551,9 @@ namespace TaskbarWidgets.Widgets
 
             MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e) { e.Handled = true; paused = !paused; ShowPlayState(); };
             Loaded += delegate { wasShown = true; };
-            Unloaded += delegate { Stop(); };
+            Unloaded += delegate { Stop(); if (live == this) live = null; };
+            if (live != null && live.paused && live.lat == lat && live.lon == lon) { paused = true; ShowPlayState(); }
+            live = this;
             Load(frameHost);
         }
 

@@ -1434,6 +1434,7 @@ namespace TaskbarWidgets
                     if (url.Contains("/v2/radar/f5/")) return Encoding.UTF8.GetBytes("<html>not an image</html>");   // one broken frame
                     return png;
                 };
+                RadarView.ForgetLive();   // an earlier test's paused radar isn't on screen any more
                 var live = new RadarView(39.799, -89.644, 500, 270);
                 for (int t = 0; t < 200 && !live.Ready; t++) Pump(50);
                 Check(live.Ready && live.FrameCount == 13 && live.CurrentFrame == 12, "13 frames loaded, starting on the newest (" + live.FrameCount + ", at " + live.CurrentFrame + ")");
@@ -1456,6 +1457,11 @@ namespace TaskbarWidgets
                 for (int t = 0; t < 200 && !again.Ready; t++) Pump(50);
                 again.Stop();
                 Check(again.FrameCount == 13 && fetches - before <= 13, "re-opening the pop-up reuses what's downloaded (" + (fetches - before) + " new fetches, only the broken tiles)");
+                again.Pause(true);
+                var rebuilt = new RadarView(39.799, -89.644, 500, 270);
+                var elsewhere = new RadarView(10, 10, 500, 270);
+                Check(rebuilt.Paused && !elsewhere.Paused, "the pop-up rebuilt with new data keeps a paused radar paused (a different place doesn't inherit it)");
+                rebuilt.Stop(); elsewhere.Stop();
                 {
                     // hours of radar refreshes: the oldest tiles go, a team logo still on screen stays
                     RadarCache.Clear();
