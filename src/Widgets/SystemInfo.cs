@@ -180,6 +180,7 @@ namespace TaskbarWidgets.Widgets
         public static TimeSpan GpuRetryDelay(int failures) { return TimeSpan.FromMinutes(Math.Min(30, 1 << Math.Min(Math.Max(failures, 1) - 1, 5))); }
         double? tempC;
         bool noNvidiaTool;
+        int tempErrors;
 
         public string CpuName, GpuName;
         public ulong? GpuVramFromRegistry;
@@ -447,10 +448,11 @@ namespace TaskbarWidgets.Widgets
                     if (!p.WaitForExit(3000)) { try { p.Kill(); } catch { } return null; }
                     string first = (read.Result ?? "").Split('\n').Select(x => x.Trim()).FirstOrDefault(x => x.Length > 0);
                     double t;
+                    tempErrors = 0;
                     return first != null && double.TryParse(first, NumberStyles.Float, CultureInfo.InvariantCulture, out t) && t > 0 && t < 150 ? t : (double?)null;
                 }
             }
-            catch { noNvidiaTool = true; return null; }
+            catch { if (++tempErrors >= 5) noNvidiaTool = true; return null; }   // one hiccup (a driver update, a busy GPU) mustn't end it for the run
         }
 
         // ---- the pop-up, updated in place every second ----------------------------------------------
