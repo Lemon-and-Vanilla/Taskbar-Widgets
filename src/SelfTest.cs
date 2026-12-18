@@ -4087,6 +4087,18 @@ namespace TaskbarWidgets
                 Check(count("config.json.before-*.bak") == Config.BeforeBackupsKept && Directory.GetFiles(tmp, "config.json.before-*.bak").Any(n => !n.Contains("2020")),
                     "only the last " + Config.BeforeBackupsKept + " before-copies are kept, the newest among them");
 
+                // a profile with nothing in it (just made, or emptied elsewhere) never becomes the "last good" copy
+                {
+                    string ed = Path.Combine(tmp, "emptylayout"); Directory.CreateDirectory(ed);
+                    string ef2 = Path.Combine(ed, "config.json");
+                    File.WriteAllText(ef2, "{\"profiles\": {\"EMP\": {\"layout\": {}}}, \"machines\": {\"EMP\": {\"profile\": \"EMP\"}}}");
+                    var em = new Config(ef2, "EMP");
+                    File.WriteAllText(em.BackupPath, "{\"good\": true}");
+                    em.Set("settings", "weather", "place", "Somewhere");   // something changed, so a save has a reason to back up
+                    em.Save();
+                    Check(File.ReadAllText(em.BackupPath) == "{\"good\": true}", "an empty layout doesn't replace the last good backup");
+                }
+
                 // switching this PC to a profile another PC has been editing takes that PC's latest, not an older copy
                 {
                     string sw = Path.Combine(tmp, "switch");
@@ -4295,6 +4307,34 @@ namespace TaskbarWidgets
                 listener.Stop();
                 Check(answered == 20, "a site that keeps failing: all 20 requests get its error back at once, none wait for a held connection ("
                       + answered + " answered, " + stuck + " timed out, " + sw.ElapsedMilliseconds + " ms)");
+            }
+            {
+                // a page that never ends (a stream, a huge file): the read stops at the limit instead of filling memory
+                var endless = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+                endless.Start();
+                int eport = ((System.Net.IPEndPoint)endless.LocalEndpoint).Port;
+                new System.Threading.Thread(delegate()
+                {
+                    try
+                    {
+                        using (var c = endless.AcceptTcpClient())
+                        {
+                            var ns = c.GetStream();
+                            var rq = new byte[4096]; ns.Read(rq, 0, rq.Length);
+                            var head = Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\n");
+                            ns.Write(head, 0, head.Length);
+                            var chunk = Encoding.ASCII.GetBytes(new string('a', 8192));
+                            while (true) ns.Write(chunk, 0, chunk.Length);
+                        }
+                    }
+                    catch { }
+                }) { IsBackground = true }.Start();
+                var esw = System.Diagnostics.Stopwatch.StartNew();
+                string endlessText = null;
+                try { endlessText = Http.GetString("http://127.0.0.1:" + eport + "/", 1500, 200000); } catch (Exception e) { endlessText = "error: " + e.Message; }
+                endless.Stop();
+                Check(endlessText != null && endlessText.Length >= 200000 && endlessText.Length < 400000 && esw.ElapsedMilliseconds < 10000,
+                      "a page that never ends is cut at the limit, quickly (" + (endlessText == null ? 0 : endlessText.Length) + " characters, " + esw.ElapsedMilliseconds + " ms)");
             }
             {
                 // weeks of running with an error that keeps coming back: the log is trimmed while running, not only at startup

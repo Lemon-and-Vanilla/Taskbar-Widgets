@@ -259,7 +259,7 @@ namespace TaskbarWidgets
             try { return Encoding.GetEncoding(m.Groups[1].Value.ToLowerInvariant()); } catch { return Encoding.UTF8; }   // invariant: on a Turkish PC "ISO" would become "ıso"
         }
 
-        public static string GetString(string url, int timeoutMs)
+        public static string GetString(string url, int timeoutMs, int maxChars = 50000000)
         {
             var req = (HttpWebRequest)WebRequest.Create(url);
             req.UserAgent = UserAgent;
@@ -275,13 +275,14 @@ namespace TaskbarWidgets
                 using (var reader = new StreamReader(stream, CharsetOf(resp.ContentType)))
                 {
                     // not ReadToEnd: a stream that never ends (a radio stream, a huge file, a slow drip) would fill memory and
-                    // keep the widget busy for ever. Cut at 8 million characters or after a generous total time.
+                    // keep the widget busy for ever. Cut at maxChars (generous for the app's own feeds, tight for a custom web widget
+                    // that may be pointed at anything) or after a generous total time.
                     var sb = new StringBuilder();
                     var buf = new char[65536];
                     var clock = System.Diagnostics.Stopwatch.StartNew();
                     long deadlineMs = Math.Max(30000L, timeoutMs * 3L);
                     int n;
-                    while (sb.Length < 8000000 && clock.ElapsedMilliseconds < deadlineMs && (n = reader.Read(buf, 0, buf.Length)) > 0) sb.Append(buf, 0, n);
+                    while (sb.Length < maxChars && clock.ElapsedMilliseconds < deadlineMs && (n = reader.Read(buf, 0, buf.Length)) > 0) sb.Append(buf, 0, n);
                     return sb.ToString();
                 }
             }

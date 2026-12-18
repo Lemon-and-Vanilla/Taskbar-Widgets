@@ -313,7 +313,7 @@ namespace TaskbarWidgets
         {
             if (FetchHook != null) return FetchHook(url);
             if (!IsHttpUrl(url)) throw new InvalidOperationException("not a web address");
-            return Http.GetString(url.Trim(), 15000);
+            return Http.GetString(url.Trim(), 15000, 2000000);   // the value is cut at 2 million characters anyway
         }
 
         /// <summary>The value at a web address: the piece the path points at when the reply is JSON, else its first line.</summary>
