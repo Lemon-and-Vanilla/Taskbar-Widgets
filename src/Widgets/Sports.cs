@@ -544,7 +544,7 @@ namespace TaskbarWidgets.Widgets
             l.Remove(key);
             if (on) l.Add(key);
             cfg.Set("settings", "sports", "leagues", l.OrderBy(SportsLeague.IndexOf).Cast<object>().ToList());
-            cfg.Save();
+            cfg.SaveSoon();
             if (on) Poke(key);
         }
 
@@ -576,7 +576,7 @@ namespace TaskbarWidgets.Widgets
             foreach (var kv in t.OrderBy(k => k.Value).Skip(Math.Max(0, t.Count - SportsTracking.MaxTracked)))   // newest kept
                 d[kv.Key] = kv.Value.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture);
             cfg.Set("settings", "sports", "tracked", d);
-            cfg.Save();
+            cfg.SaveSoon();
         }
 
         public bool IsTracked(string key) { return key != null && Tracked.ContainsKey(key); }
@@ -657,7 +657,7 @@ namespace TaskbarWidgets.Widgets
             else copy.Remove(key);
             foreach (string stale in copy.Keys.Where(k => !l.Contains(k)).ToList()) copy.Remove(stale);
             cfg.Set("settings", "sports", "teamNames", copy);
-            cfg.Save();
+            cfg.SaveSoon();
             if (on) Poke(league);
         }
 
@@ -666,7 +666,7 @@ namespace TaskbarWidgets.Widgets
             var l = Teams;
             if (!l.Remove(teamKey)) return;
             cfg.Set("settings", "sports", "teams", l.Cast<object>().ToList());
-            cfg.Save();
+            cfg.SaveSoon();
         }
 
         // ---- what's on the bar ----

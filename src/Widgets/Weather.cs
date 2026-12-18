@@ -354,7 +354,7 @@ namespace TaskbarWidgets.Widgets
         public void ToggleUnits()
         {
             Set("units", Imperial ? "metric" : "imperial");
-            cfg.Save();
+            cfg.SaveSoon();
             Invalidate();
         }
 
@@ -363,7 +363,7 @@ namespace TaskbarWidgets.Widgets
             lock (placeLock)
             {
                 Set("lat", null); Set("lon", null); Set("place", null); Set("ocean_lat", null); Set("ocean_lon", null);
-                cfg.Save();
+                cfg.SaveSoon();
             }
             Invalidate();
         }
@@ -403,7 +403,7 @@ namespace TaskbarWidgets.Widgets
             lock (placeLock)
             {
                 Set("lat", lat); Set("lon", lon); Set("place", place); Set("ocean_lat", null); Set("ocean_lon", null);
-                cfg.Save();
+                cfg.SaveSoon();
             }
             Invalidate();
             return true;
