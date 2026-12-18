@@ -749,11 +749,17 @@ namespace TaskbarWidgets.Widgets
             return g;
         }
 
+        object drawnFast, drawnGpu;
+
         /// <summary>UI thread: push the newest readings into the open pop-up.</summary>
         public void Update()
         {
             uptime.Text = "up " + SysMath.Uptime(SystemSource.Uptime());
             var f = src.Fast;
+            // the CPU, memory and GPU items each ask for this once a second: draw once per new reading
+            var gNow = src.Gpu;
+            if (f != null && ReferenceEquals(f, drawnFast) && ReferenceEquals(gNow, drawnGpu)) return;
+            drawnFast = f; drawnGpu = gNow;
             if (f != null)
             {
                 cpuNow.Text = SysMath.Percent(f.Cpu);
@@ -771,7 +777,8 @@ namespace TaskbarWidgets.Widgets
                 gpuNow.Text = SysMath.Percent(g.Usage);
                 gpuNow.Foreground = Lumen.Of(SysMath.LoadColor(g.Usage));
                 var bits = new List<string> { src.GpuName ?? "Graphics" };
-                if (g.VramUsed != null && g.VramTotal != null && g.VramTotal > 0) bits.Add(SysMath.Gb(g.VramUsed.Value) + " of " + SysMath.Gb(g.VramTotal.Value) + " VRAM");
+                // a total that is smaller than what's used is a wrong total (the registry keeps 4 GB for a bigger card)
+                if (g.VramUsed != null && g.VramTotal != null && g.VramTotal >= g.VramUsed && g.VramTotal > 0) bits.Add(SysMath.Gb(g.VramUsed.Value) + " of " + SysMath.Gb(g.VramTotal.Value) + " VRAM");
                 else if (g.VramUsed != null) bits.Add(SysMath.Gb(g.VramUsed.Value) + " VRAM used");
                 if (g.TempC != null) bits.Add(Math.Round(g.TempC.Value).ToString(CultureInfo.InvariantCulture) + " °C");
                 gpuDetail.Text = string.Join("  ·  ", bits);

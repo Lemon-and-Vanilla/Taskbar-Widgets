@@ -3316,6 +3316,17 @@ namespace TaskbarWidgets
             });
             Check(builds == 0, "…the same pop-up stays open (no flicker)");
             {
+                Func<string> gpuLine = () => FindAll<TextBlock>(h.LastPanelRoot).Select(t => t.Text).FirstOrDefault(t => t.Contains("VRAM")) ?? "";
+                Check(gpuLine().Contains("3.0 GB of 8.0 GB VRAM") || gpuLine().Contains("of 8"), "GPU memory line: used of total (" + gpuLine() + ")");
+                src.SetTestState(mk(37, 61, 12.5 * 1048576, 3.2 * 1048576, null), new SysGpu { Usage = 64, VramUsed = 7UL << 30, VramTotal = 4UL << 30, Hist = new double[] { 10, 64 } });
+                src.Panel.Update();
+                Check(gpuLine().Contains("VRAM used") && !gpuLine().Contains("of 4"), "a total smaller than what's used is ignored, not shown as '7 GB of 4 GB' (" + gpuLine() + ")");
+                var shown = FindAll<TextBlock>(h.LastPanelRoot).First(t => t.Text.EndsWith("%")).Text;
+                src.SetTestState(mk(37, 61, 12.5 * 1048576, 3.2 * 1048576, null), new SysGpu { Usage = 64, VramUsed = 3UL << 30, VramTotal = 8UL << 30, TempC = 58, Hist = new double[] { 10, 64 } });
+                src.Panel.Update(); src.Panel.Update();
+                Check(gpuLine().Contains("of 8"), "a new reading shows (and asking twice for the same reading is harmless)");
+            }
+            {
                 // drive sizes are read off the UI thread: "reading…" at first, then the real numbers (never a frozen bar)
                 var sw = System.Diagnostics.Stopwatch.StartNew();
                 var pbD = new PanelBuilder(Host.PanelWidth);
