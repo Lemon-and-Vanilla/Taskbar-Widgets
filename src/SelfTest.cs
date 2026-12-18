@@ -1490,12 +1490,14 @@ namespace TaskbarWidgets
         }
 
         /// <summary>One made-up ESPN scoreboard event (single-quoted JSON).</summary>
+        /// <summary>How many periods the made-up games have scored in (2 unless a test wants a long game).</summary>
+        public static int SportsPeriods = 2;
         public static string SportsEvent(string id, string state, string detail, string away, string awayScore, string home, string homeScore, DateTime startUtc, string situation = null, string extraTeam = "")
         {
             string start = startUtc.ToString("yyyy-MM-ddTHH:mm", CultureInfo.InvariantCulture) + "Z";
             Func<string, string, string, string, string> team = (abbr, score, ha, tid) =>
                 "{'homeAway': '" + ha + "', 'score': '" + score + "', 'curatedRank': {'current': " + (abbr == "TEX" ? "6" : "99") + "}, 'records': [{'summary': '7-2'}],"
-                + "'linescores': [{'value': 7}, {'value': 3}],"
+                + "'linescores': [" + string.Join(", ", Enumerable.Repeat("{'value': 3}", SportsPeriods).ToArray()) + "],"
                 + "'team': {'id': '" + tid + "', 'abbreviation': '" + abbr + "', 'displayName': '" + abbr + " Team', 'shortDisplayName': '" + abbr + "', 'color': '0a2240',"
                 + "'logo': 'https://a.espncdn.com/i/teamlogos/ncaa/500/" + tid + ".png'" + extraTeam + "}}";
             int hid = 100 + Math.Abs(home.GetHashCode() % 800), aid = 100 + Math.Abs(away.GetHashCode() % 800) + 1000;
@@ -5295,9 +5297,11 @@ namespace TaskbarWidgets
                                 SportsEvent("402", "pre", "7:30 PM", "UK", "0", "FLA", "0", nu.AddHours(2)),
                                 SportsEvent("403", "post", "Final", "AA", "21", "HH", "17", nu.AddHours(-5)).Replace("'state': 'post'", "'state': 'post', 'completed': true"),
                                 SportsEvent("404", "post", "Postponed", "BB", "0", "CC", "0", nu.AddHours(-2)).Replace("'state': 'post'", "'state': 'post', 'completed': false")), "ncaaf");
+                            SportsPeriods = 9;
                             sst.Games["mlb"] = SportsLogic.Parse(SportsBoard(SportsEvent("801", "in", "Top 5th", "Arizona Diamondbacks", "4", "Tampa Bay Rays", "1", nu,
                                 "{'balls': 2, 'strikes': 1, 'outs': 1, 'onFirst': true, 'onThird': true, 'lastPlay': {'text': 'Single to left'}}")), "mlb");
                             var ssrc = SportsSource.For(h);
+                            SportsPeriods = 2;
                             ssrc.SetTestState(sst);
                             ssrc.Track("ncaaf:401", true); ssrc.Track("mlb:801", true);
                             h.UpdateNow(sports);
