@@ -120,7 +120,7 @@ namespace TaskbarWidgets.Widgets
         string artTrack, artAlbum;
         ImageSource art;
         string artHash, prevTrackHash;
-        int artTries;
+        int artTries, artMisses;
         bool testMode;
 
         // volume (Spotify's slider in the Windows volume mixer)
@@ -439,7 +439,7 @@ namespace TaskbarWidgets.Widgets
             notificationsActive = false;
         }
 
-        void ForgetArt() { artTrack = null; artAlbum = null; art = null; artHash = null; prevTrackHash = null; artTries = 0; }
+        void ForgetArt() { artTrack = null; artAlbum = null; art = null; artHash = null; prevTrackHash = null; artTries = 0; artMisses = 0; }
 
         /// <summary>Spotify announces a new song a moment before its picture, so for the first few
         /// reads after a change the "new" picture may still be the old one. Read it a few times and
@@ -455,15 +455,17 @@ namespace TaskbarWidgets.Widgets
                 if (!sameAlbum) art = null;
                 artTrack = track;
                 artAlbum = next.Album;
-                artTries = 4;
+                artTries = 4; artMisses = 0;
             }
             if (artTries <= 0) return;
             artTries--;
             try
             {
-                if (props.Thumbnail == null) return;
+                // no picture yet is not a try used up: Spotify is sometimes slow to hand it over, and four looks in four
+                // seconds would give up for the whole song (a few more looks, then it really has none)
+                if (props.Thumbnail == null) { if (artMisses++ < 8) artTries++; return; }
                 byte[] bytes = ReadThumbnail(props.Thumbnail);
-                if (bytes == null || bytes.Length == 0) return;
+                if (bytes == null || bytes.Length == 0) { if (artMisses++ < 8) artTries++; return; }
                 string hash = Hash(bytes);
                 if (hash == artHash && art != null) return;                    // unchanged
                 if (hash == prevTrackHash && artTries > 0) return;             // probably still the old song's
