@@ -1530,7 +1530,7 @@ namespace TaskbarWidgets
             if (mouse != null) { mouse.Dispose(); mouse = null; }
             if (tickTimer != null) tickTimer.Stop();
             if (schedTimer != null) schedTimer.Stop();
-            Config.Save();
+            Config.SaveFinal();
         }
     }
 

@@ -827,7 +827,13 @@ namespace TaskbarWidgets
         /// recorded as renamed / deleted, or the file's copy would come back at the next merge.</summary>
         HashSet<string> inFlightCreated = new HashSet<string>();
 
-        public void Save()
+        public void Save() { Save(false); }
+
+        /// <summary>The save at quit, restart or sign-out: nothing runs after it to try again, so when the file stays
+        /// held or empty it is written anyway (as the app did before the retry), rather than dropped.</summary>
+        public void SaveFinal() { Save(true); }
+
+        void Save(bool final)
         {
             if (ReadOnly || path == null) return;
             lock (saveLock)
@@ -844,12 +850,12 @@ namespace TaskbarWidgets
                         busy = false; transient = false; disk = null;
                         try { disk = ReadFile(path); break; }
                         catch (IOException) { busy = true; transient = true; }
-                        catch (FormatException fe) { transient = fe.Message == EmptyMessage; }
+                        catch (FormatException fe) { transient = fe.Message == EmptyMessage && busySkips < 10; }   // an empty file that stays empty is treated as missing
                         catch { /* broken right now (kept as config.json.bad at startup): write ours */ }
                         if (!transient) break;
                         System.Threading.Thread.Sleep(150);
                     }
-                    if (transient && !unreadAtStart)
+                    if (transient && !unreadAtStart && !final)
                     {
                         // still held or empty: don't write blind. Try again in a moment (a few times; the next change saves too)
                         if (busySkips++ < 10) { Log.Write("config not saved yet: config.json is busy; trying again"); SaveSoon(); }

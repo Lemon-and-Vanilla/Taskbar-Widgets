@@ -4107,6 +4107,18 @@ namespace TaskbarWidgets
                     Check(File.ReadAllText(f) != before && Math.Abs((J.Num(J.Parse(File.ReadAllText(f)), "profiles", "DESK", "layout", "section:a", "x") ?? 0) - 321) < 0.001, "…and once it's free, the retry saves it");
                 }
 
+                // quitting while the file is empty: nothing runs afterwards to try again, so the final save writes
+                {
+                    string ef = Path.Combine(tmp, "empty"); Directory.CreateDirectory(ef);
+                    string efile = Path.Combine(ef, "config.json");
+                    var ec = new Config(efile, "DESK");
+                    ec.Set("layout", "section:a", "x", 77); ec.Save();
+                    File.WriteAllText(efile, "");
+                    ec.Set("layout", "section:a", "x", 78);
+                    ec.SaveFinal();
+                    Check(Math.Abs((J.Num(J.Parse(File.ReadAllText(efile)), "profiles", "DESK", "layout", "section:a", "x") ?? 0) - 78) < 0.001, "the save at quit is written even when the file is empty");
+                }
+
                 string tmp2 = Path.Combine(tmp, "ro");
                 Directory.CreateDirectory(tmp2);
                 string f2 = Path.Combine(tmp2, "config.json");

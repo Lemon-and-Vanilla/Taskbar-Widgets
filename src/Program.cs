@@ -88,7 +88,7 @@ namespace TaskbarWidgets
                 return 1;
             }
             // signing out or shutting down: save now (a drag's save may still be waiting half a second)
-            app.SessionEnding += delegate { try { if (host != null) host.Config.Save(); } catch { } };
+            app.SessionEnding += delegate { try { if (host != null) host.Config.SaveFinal(); } catch { } };
             int code = app.Run();
             ReleaseMutex();
             return code;
