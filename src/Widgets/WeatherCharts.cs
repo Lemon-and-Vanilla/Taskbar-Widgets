@@ -138,7 +138,8 @@ namespace TaskbarWidgets.Widgets
                 if (i > 0 && pts[i].Time.Date != pts[i - 1].Time.Date)
                 {
                     c.Children.Add(new Line { X1 = xi, X2 = xi, Y1 = plotTop, Y2 = axisY, Stroke = Grid, StrokeThickness = 1, StrokeDashArray = new DoubleCollection { 2, 2 } });
-                    if (xi <= right - 24)   // a day that only just starts at the right edge: no room for its name
+                    // no room for the name if the day starts within 24 px of the right edge, or right behind the "Now" label
+                    if (xi <= right - 24 && xi + 3 >= left + 26)
                     {
                         var day = Small(pts[i].Time.ToString("ddd", CultureInfo.InvariantCulture), Lumen.Muted);
                         day.Tag = "day";

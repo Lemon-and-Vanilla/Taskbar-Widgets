@@ -420,11 +420,14 @@ namespace TaskbarWidgets
             return layout;
         }
 
+        const string EmptyMessage = "config.json is empty";
+        int busySkips;
+
         static Dictionary<string, object> ReadFile(string file)
         {
             if (file == null || !File.Exists(file)) return null;
             string text = File.ReadAllText(file, Encoding.UTF8);
-            if (text.Trim().Length == 0) throw new FormatException("config.json is empty");   // a sync part-way through, usually
+            if (text.Trim().Length == 0) throw new FormatException(EmptyMessage);   // a sync part-way through, usually
             var d = Dict(J.Parse(text));
             if (d == null) throw new FormatException("config root is not an object");
             return d;
@@ -821,10 +824,27 @@ namespace TaskbarWidgets
                 try
                 {
                     Dictionary<string, object> disk = null;
-                    bool busy = false;
-                    try { disk = ReadFile(path); }
-                    catch (IOException) { busy = true; }
-                    catch { /* broken right now (kept as config.json.bad at startup): write ours */ }
+                    bool busy = false, transient = false;
+                    // OneDrive or antivirus may hold the file, or a sync may have it empty for a moment: look again a few
+                    // times. Writing without having seen what the other PC saved would replace its changes with our older view.
+                    for (int attempt = 0; attempt < 5; attempt++)
+                    {
+                        busy = false; transient = false; disk = null;
+                        try { disk = ReadFile(path); break; }
+                        catch (IOException) { busy = true; transient = true; }
+                        catch (FormatException fe) { transient = fe.Message == EmptyMessage; }
+                        catch { /* broken right now (kept as config.json.bad at startup): write ours */ }
+                        if (!transient) break;
+                        System.Threading.Thread.Sleep(150);
+                    }
+                    if (transient && !unreadAtStart)
+                    {
+                        // still held or empty: don't write blind. Try again in a moment (a few times; the next change saves too)
+                        if (busySkips++ < 10) { Log.Write("config not saved yet: config.json is busy; trying again"); SaveSoon(); }
+                        else Log.Write("config not saved: config.json stayed busy; the next change saves it");
+                        return;
+                    }
+                    busySkips = 0;
                     string text, savedProfile;
                     var savedSettings = new Dictionary<string, string>();
                     var savedLayout = new Dictionary<string, string>();

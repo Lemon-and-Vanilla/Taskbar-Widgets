@@ -1309,6 +1309,15 @@ namespace TaskbarWidgets
                 WeatherPanel.Build(pn, st);
                 Check(FindAll<RadarView>(pn.Root).Count == 0 && FindAll<TextBlock>(pn.Root).Any(t => t.Text == "Radar needs your location."), "no location: a note instead of the radar");
                 Check(!FindAll<TextBlock>(pn.Root).Any(t => t.Text.Contains("click to pause")), "…and no 'click to pause' for a radar that isn't there");
+                {
+                    var keep = st.Marine;
+                    st.Marine = J.Parse("{'current': {'sea_surface_temperature': 73.7}}");   // a sea reading with no wave data
+                    var pm = new PanelBuilder(WeatherPanel.Width);
+                    WeatherPanel.Build(pm, st);
+                    var mt = FindAll<TextBlock>(pm.Root).Select(t => t.Text).ToList();
+                    Check(mt.Contains("73.7°F") && !mt.Any(t => t.Contains("0.0 ft") || t.Contains("@ 0s")), "no wave data: a dash, not '0.0 ft @ 0s'");
+                    st.Marine = keep;
+                }
                 Group("weather pop-up: 10-day forecast");
                 var tw = J.Parse("{'current': {'temperature_2m': 60}, 'daily': {'time': ['2026-11-16','2026-11-17','2026-11-18','bad','2026-11-20','2026-11-21','2026-11-22','2026-11-23','2026-11-24','2026-11-25','2026-11-26','2026-11-27'],"
                     + "'weather_code': [0, 61, 95, 3, null, 71, 2, 1, 45, 80, 0, 0],"
@@ -2083,6 +2092,8 @@ namespace TaskbarWidgets
                       && pick("US") == "Texas" && pick(null).StartsWith("Île") && pick("Narnia").StartsWith("Île") && WeatherSource.PickPlace(null, "TX") == null,
                       "place search: 'Paris, TX' is Paris, Texas (state codes understood), not Paris, France (" + pick("TX") + ")");
             }
+            Check(Wx.Visibility(400, "m", false) == "0.4 km" && Wx.Visibility(483, "m", true) == "0.3 mi" && Wx.Visibility(9000, "m", false) == "9 km" && Wx.Visibility(16093, "m", true) == "10 mi",
+                  "visibility: fog shows a decimal, not '0' (" + Wx.Visibility(400, "m", false) + ", " + Wx.Visibility(483, "m", true) + ")");
             Check(Wx.Visibility(30600, "m", false) == "31 km" && Wx.Visibility(30600, "m", true) == "19 mi" && Wx.Visibility(100393.704, "ft", true) == "19 mi"
                   && Wx.Visibility(100393.704, "ft", false) == "31 km" && Wx.Visibility(null, "ft", true) == "–" && Wx.Visibility(16093, null, true) == "10 mi",
                   "visibility: Open-Meteo sends feet in °F / mph mode, metres otherwise (" + Wx.Visibility(100393.704, "ft", true) + ")");
@@ -4006,6 +4017,21 @@ namespace TaskbarWidgets
                 new Config(f, "DESK").Save();
                 Check(count("config.json.before-*.bak") == Config.BeforeBackupsKept && Directory.GetFiles(tmp, "config.json.before-*.bak").Any(n => !n.Contains("2020")),
                     "only the last " + Config.BeforeBackupsKept + " before-copies are kept, the newest among them");
+
+                // the file is held (OneDrive, antivirus) while another PC's changes are in it: no blind write over it
+                {
+                    var bz = new Config(f, "DESK");
+                    bz.Set("layout", "section:a", "x", 321);
+                    string before = File.ReadAllText(f);
+                    using (new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.None))
+                    {
+                        bz.Save();
+                        Check(!bz.LastSaveOk, "a held file: the save says it didn't happen");
+                    }
+                    Check(File.ReadAllText(f) == before, "…and nothing was written over what the other PC saved");
+                    System.Threading.Thread.Sleep(1200);   // the retry that was queued
+                    Check(File.ReadAllText(f) != before && Math.Abs((J.Num(J.Parse(File.ReadAllText(f)), "profiles", "DESK", "layout", "section:a", "x") ?? 0) - 321) < 0.001, "…and once it's free, the retry saves it");
+                }
 
                 string tmp2 = Path.Combine(tmp, "ro");
                 Directory.CreateDirectory(tmp2);

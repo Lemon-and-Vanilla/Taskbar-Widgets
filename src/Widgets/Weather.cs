@@ -243,9 +243,10 @@ namespace TaskbarWidgets.Widgets
                 try { return Http.GetJson("https://api.weather.gov/alerts/active?point=" + Http.Num(la) + "," + Http.Num(lo)); }
                 catch (System.Net.WebException e)
                 {
-                    // the US National Weather Service answers 4xx for points it doesn't cover: not an error
+                    // the US National Weather Service answers 400 or 404 for points it doesn't cover: not an error.
+                    // Any other answer (429 "slow down", 403) is a failure: keep the last real alerts and try again
                     var resp = e.Response as System.Net.HttpWebResponse;
-                    if (resp == null || (int)resp.StatusCode < 400 || (int)resp.StatusCode >= 500) throw;
+                    if (resp == null || (resp.StatusCode != System.Net.HttpStatusCode.BadRequest && resp.StatusCode != System.Net.HttpStatusCode.NotFound)) throw;
                     return new Dictionary<string, object> { { "features", new object[0] }, { "unsupported", true } };
                 }
             };
@@ -456,7 +457,9 @@ namespace TaskbarWidgets.Widgets
         {
             if (value == null) return "–";
             double metres = string.Equals(unit, "ft", StringComparison.OrdinalIgnoreCase) ? value.Value * 0.3048 : value.Value;
-            return imperial ? R(metres / 1609.344) + " mi" : R(metres / 1000.0) + " km";
+            double far = imperial ? metres / 1609.344 : metres / 1000.0;
+            // fog: 400 m is "0.2 mi", not "0 mi" (whole numbers only from 10 up)
+            return (far < 10 ? F(far, "0.#") : R(far)) + (imperial ? " mi" : " km");
         }
 
         static readonly string[] Points = { "N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW" };
@@ -1486,8 +1489,8 @@ namespace TaskbarWidgets.Widgets
                 string hu = imp ? " ft" : " m";
                 p.Table(
                     "Sea temp", Wx.F(J.Num(m, "sea_surface_temperature"), "0.0") + tu,
-                    "Waves", Wx.F(J.Num(m, "wave_height") ?? 0, "0.0") + hu + " @ " + Wx.R(J.Num(m, "wave_period") ?? 0) + "s",
-                    "Swell", Wx.F(J.Num(m, "swell_wave_height") ?? 0, "0.0") + hu,
+                    "Waves", J.Num(m, "wave_height") == null ? "–" : Wx.F(J.Num(m, "wave_height"), "0.0") + hu + (J.Num(m, "wave_period") == null ? "" : " @ " + Wx.R(J.Num(m, "wave_period")) + "s"),
+                    "Swell", J.Num(m, "swell_wave_height") == null ? "–" : Wx.F(J.Num(m, "swell_wave_height"), "0.0") + hu,
                     "Wave dir", J.Num(m, "wave_direction") == null ? "–" : Wx.Compass(J.Num(m, "wave_direction")));
                 if (s.MarineDistKm != null)
                     p.Line("Nearest open water ≈ " + (imp ? Wx.R(s.MarineDistKm * 0.621) + " mi" : Wx.R(s.MarineDistKm) + " km") + " away", Lumen.Muted, 8);
