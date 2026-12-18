@@ -1255,6 +1255,9 @@ namespace TaskbarWidgets.Widgets
                 if (t.Rank != null) { var rk = Lumen.Text(t.Rank.ToString(), Lumen.Muted, 8); rk.Margin = new Thickness(0, 0, 4, 0); nameRow.Children.Add(rk); }
                 var nm = Lumen.Text(t.Name.Length > 0 ? t.Name : t.Abbr, ahead ? Lumen.Ink : Lumen.Muted, 10, true);
                 nm.TextTrimming = TextTrimming.CharacterEllipsis;
+                // a row in a StackPanel never trims by itself: leave room for the logo, the inning columns, the score, the rank,
+                // the ball and the star, or a long name ("Arizona Diamondbacks") runs over a 9-inning line score
+                nm.MaxWidth = Math.Max(60, 436 - 36 - 42 - (showLines ? lines * 20 : 0) - 70);
                 nameRow.Children.Add(nm);
                 if (g.Possession != null && g.Possession == t.Id && g.Live)
                 {

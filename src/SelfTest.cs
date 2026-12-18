@@ -5246,7 +5246,7 @@ namespace TaskbarWidgets
                                 SportsEvent("402", "pre", "7:30 PM", "UK", "0", "FLA", "0", nu.AddHours(2)),
                                 SportsEvent("403", "post", "Final", "AA", "21", "HH", "17", nu.AddHours(-5)).Replace("'state': 'post'", "'state': 'post', 'completed': true"),
                                 SportsEvent("404", "post", "Postponed", "BB", "0", "CC", "0", nu.AddHours(-2)).Replace("'state': 'post'", "'state': 'post', 'completed': false")), "ncaaf");
-                            sst.Games["mlb"] = SportsLogic.Parse(SportsBoard(SportsEvent("801", "in", "Top 5th", "MIL", "4", "TB", "1", nu,
+                            sst.Games["mlb"] = SportsLogic.Parse(SportsBoard(SportsEvent("801", "in", "Top 5th", "Arizona Diamondbacks", "4", "Tampa Bay Rays", "1", nu,
                                 "{'balls': 2, 'strikes': 1, 'outs': 1, 'onFirst': true, 'onThird': true, 'lastPlay': {'text': 'Single to left'}}")), "mlb");
                             var ssrc = SportsSource.For(h);
                             ssrc.SetTestState(sst);
