@@ -754,7 +754,8 @@ namespace TaskbarWidgets.Widgets
                 delegate
                 {
                     if (ok) Host.RefreshNow(Plugin);
-                    else AskLocation("Couldn't find “" + q + "” (or there is no connection).", q);
+                    else if (Native.IsOursOrTaskbar(Native.GetForegroundWindow())) AskLocation("Couldn't find “" + q + "” (or there is no connection).", q);
+                    else Log.Write("weather: couldn't find the place \"" + q + "\"; not asking again over another app");   // a full-screen game must not lose focus to a dialog
                 });
         }
     }

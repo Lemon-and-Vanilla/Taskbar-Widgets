@@ -1160,8 +1160,8 @@ namespace TaskbarWidgets
             var tallPanel = Chrome.Panel(new StackPanel { Width = 500, Height = 2000 }, 800, null);
             tallPanel.Measure(new Size(2000, 800)); tallPanel.Arrange(new Rect(0, 0, tallPanel.DesiredSize.Width, 800)); tallPanel.UpdateLayout();
             var sbars = FindVisual<System.Windows.Controls.Primitives.ScrollBar>(tallPanel).Where(b => b.Visibility == Visibility.Visible).ToList();
-            Check(sbars.Count == 1 && Math.Abs(sbars[0].ActualWidth - Chrome.ScrollBarWidth) < 0.5 && FindVisual<System.Windows.Controls.Primitives.RepeatButton>(sbars[0]).All(r => r.ActualHeight == 0 || r.Template.VisualTree == null || true)
-                  && FindVisual<System.Windows.Controls.Primitives.Thumb>(sbars[0]).Count == 1, "…drawn " + (sbars.Count == 1 ? sbars[0].ActualWidth.ToString("0.#") : "?") + " px wide, with a thumb and no arrow buttons");
+            Check(sbars.Count == 1 && Math.Abs(sbars[0].ActualWidth - Chrome.ScrollBarWidth) < 0.5
+                  && FindVisual<System.Windows.Controls.Primitives.Thumb>(sbars[0]).Count == 1, "…drawn " + (sbars.Count == 1 ? sbars[0].ActualWidth.ToString("0.#") : "?") + " px wide, with a thumb");
             Check(sbars.Count == 1 && sbars[0].Margin.Top >= 20, "…starting below the ✕ so they don't overlap");
             var shortOne = FindAll<ScrollViewer>(Chrome.Panel(new StackPanel { Width = 500, Height = 100 }, 800, null)).First();
             Check(double.IsNaN(shortOne.Width), "…one that fits has no empty gutter");

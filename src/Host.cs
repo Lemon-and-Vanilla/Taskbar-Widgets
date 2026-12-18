@@ -841,7 +841,7 @@ namespace TaskbarWidgets
                 // here meanwhile; while they are, nothing on this taskbar is saved, so all go back where they were
                 bool visitors = placed.Any(s => IsVisitor(s));
                 if (!visitors && KeepJoined(placed)) changed = true;
-                double[] want = placed.Select(s => s.X.Value).ToArray();
+                double[] want = placed.Select(s => s.X.GetValueOrDefault()).ToArray();   // X reads the live config: another thread's merge can clear it between the filter and here
                 double[] pos = LayoutMath.Place(want, placed.Select(s => s.Width).ToArray(), bar.Usable, bar.Gap);
                 for (int i = 0; i < placed.Count; i++)
                 {
@@ -1461,12 +1461,17 @@ namespace TaskbarWidgets
 
         /// <summary>While a pop-up or menu is open: close on a click anywhere else, and close the
         /// menu once the cursor has left it for a moment.</summary>
+        bool transientButtonWasDown;
         void WatchTransient()
         {
             POINT p;
             if (!Native.GetCursorPos(out p)) return;
             bool settled = (DateTime.UtcNow - transientOpenedUtc).TotalMilliseconds > 250;
-            if (settled && Native.AnyMouseButtonDown() && !Native.IsOurWindowAt(p) && !IsOverSection(p))
+            // a click is a button going down outside: dragging the pop-up's scroll bar out past its edge, or releasing a
+            // press that began inside, must not close it
+            bool down = Native.AnyMouseButtonDown(), pressedNow = down && !transientButtonWasDown;
+            transientButtonWasDown = down;
+            if (settled && pressedNow && !Native.IsOurWindowAt(p) && !IsOverSection(p))
             {
                 CloseTransient(false, "clicked elsewhere");
                 return;
