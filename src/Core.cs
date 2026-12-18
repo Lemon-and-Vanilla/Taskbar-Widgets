@@ -645,6 +645,12 @@ namespace TaskbarWidgets
                 if (name == null || !ProfilesDict.ContainsKey(name)) return false;
                 active = name;
                 Child(MachinesDict, Machine)["profile"] = name;
+                // this PC's copy of the new profile, as it is right now, is the baseline: at the next save whatever the other
+                // PC has changed since it was read is taken (anything edited here after the switch is kept). Without it the
+                // save would write this possibly older copy over the other PC's latest layout.
+                layoutBase.Clear();
+                foreach (var kv in Child(Child(ProfilesDict, name), "layout")) layoutBase[kv.Key] = J.Write(kv.Value);
+                layoutBaseProfile = name;
                 return true;
             }
         }

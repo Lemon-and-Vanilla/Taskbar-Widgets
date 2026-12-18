@@ -4072,6 +4072,26 @@ namespace TaskbarWidgets
                 Check(count("config.json.before-*.bak") == Config.BeforeBackupsKept && Directory.GetFiles(tmp, "config.json.before-*.bak").Any(n => !n.Contains("2020")),
                     "only the last " + Config.BeforeBackupsKept + " before-copies are kept, the newest among them");
 
+                // switching this PC to a profile another PC has been editing takes that PC's latest, not an older copy
+                {
+                    string sw = Path.Combine(tmp, "switch");
+                    Directory.CreateDirectory(sw);
+                    string sf2 = Path.Combine(sw, "config.json");
+                    var p1 = new Config(sf2, "ONE");
+                    p1.Set("layout", "section:a", "x", 1); p1.Save();
+                    var p2 = new Config(sf2, "TWO");
+                    p2.Save();
+                    p1.Set("layout", "section:a", "x", 5); p1.Save();   // ONE moves things after TWO has read the file
+                    Check(p2.SwitchProfile("ONE"), "TWO switches to ONE's profile");
+                    p2.Save();
+                    var after = J.Parse(File.ReadAllText(sf2));
+                    Check(J.Num(after, "profiles", "ONE", "layout", "section:a", "x") == 5 && p2.GetNum("layout", "section:a", "x") == 5,
+                          "…and gets ONE's latest layout; the older copy TWO had doesn't go back over it (" + J.Num(after, "profiles", "ONE", "layout", "section:a", "x") + ")");
+                    p2.Set("layout", "section:a", "x", 9); p2.Save();
+                    p1.Save();
+                    Check(J.Num(J.Parse(File.ReadAllText(sf2)), "profiles", "ONE", "layout", "section:a", "x") == 9, "two PCs on one profile still merge as before (the other's move is kept)");
+                }
+
                 // the file is held (OneDrive, antivirus) while another PC's changes are in it: no blind write over it
                 {
                     var bz = new Config(f, "DESK");
