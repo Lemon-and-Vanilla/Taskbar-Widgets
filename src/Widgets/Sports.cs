@@ -97,7 +97,7 @@ namespace TaskbarWidgets.Widgets
         /// <summary>What's on screen: when this changes, the bar / pop-up are redrawn.</summary>
         public string Signature
         {
-            get { return Key + "|" + State + "|" + Detail + "|" + Away.Score + "-" + Home.Score + "|" + Situation + "|" + YardLine + "|" + Possession + "|" + LastPlay + "|" + (HomeWin == null ? "" : HomeWin.Value.ToString("0.00", CultureInfo.InvariantCulture)); }
+            get { return Key + "|" + State + "|" + Detail + "|" + Away.Score + "-" + Home.Score + "|" + Situation + "|" + YardLine + "|" + Possession + "|" + LastPlay + "|" + Balls + "." + Strikes + "." + Outs + (OnFirst ? "1" : "-") + (OnSecond ? "2" : "-") + (OnThird ? "3" : "-") + "|" + (HomeWin == null ? "" : HomeWin.Value.ToString("0.00", CultureInfo.InvariantCulture)); }
         }
     }
 
@@ -1219,7 +1219,7 @@ namespace TaskbarWidgets.Widgets
             int firstLine = Math.Max(0, lines - 10);
             string det = (g.Detail ?? "") + " " + (g.LongDetail ?? "");
             bool shootout = det.IndexOf("SO", StringComparison.Ordinal) >= 0 || det.IndexOf("shootout", StringComparison.OrdinalIgnoreCase) >= 0;
-            bool showLines = lines > 0 && !g.Pre;
+            bool showLines = lines > 0 && !g.Pre && !g.Called;
             lines -= firstLine;
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -1282,7 +1282,7 @@ namespace TaskbarWidgets.Widgets
                         Grid.SetRow(cell, r); Grid.SetColumn(cell, 2 + i); grid.Children.Add(cell);
                     }
                 }
-                var sc = Lumen.Text(g.Pre ? "" : (t.Score.Length > 0 ? t.Score : "0"), Src.JustScored(g, t, FlashSeconds) ? Lumen.Warning : ahead ? Lumen.Ink : Lumen.Muted, 16, true);
+                var sc = Lumen.Text(g.Pre || g.Called ? "" : (t.Score.Length > 0 ? t.Score : "0"), Src.JustScored(g, t, FlashSeconds) ? Lumen.Warning : ahead ? Lumen.Ink : Lumen.Muted, 16, true);
                 sc.HorizontalAlignment = HorizontalAlignment.Right;
                 Grid.SetRow(sc, r); Grid.SetColumn(sc, scoreCol); grid.Children.Add(sc);
                 r++;

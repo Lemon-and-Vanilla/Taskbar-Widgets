@@ -362,10 +362,16 @@ namespace TaskbarWidgets
         }
 
         /// <summary>After a good save: refresh this PC's last good copy and today's copy.</summary>
+        string lastBackedUp;
+
         void BackUpMine(string text)
         {
             try
             {
+                // nothing changed since the last copy (a save with the same settings): leave the files alone, since
+                // OneDrive uploads every file that is written
+                if (text == lastBackedUp && File.Exists(BackupPath) && File.Exists(DailyBackupPath(DateTime.Now))) return;
+                lastBackedUp = text;
                 File.WriteAllText(BackupPath, text, new UTF8Encoding(false));
                 File.WriteAllText(DailyBackupPath(DateTime.Now), text, new UTF8Encoding(false));
                 Prune(Path.GetFileName(path) + "." + SafeMachine + ".????-??-??.bak", DailyBackupsKept);

@@ -655,6 +655,8 @@ namespace TaskbarWidgets.Widgets
             bool show = s.Present && s.DurationSec > 0;
             playheadRow.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
             if (!show) return;
+            // a song can lose or gain the ability to jump (an ad, a new track) while the pop-up stays open
+            if (seekSlider.IsHitTestVisible != s.CanSeek) { seekSlider.IsHitTestVisible = s.CanSeek; seekSlider.Cursor = s.CanSeek ? Cursors.Hand : null; seekSlider.ToolTip = s.CanSeek ? "Click or drag to jump" : null; }
             lengthText.Text = SpotifyState.Clock(s.DurationSec);
             if (seekSlider.IsDragging) return;
             double pos = s.PositionAt(utcNow);

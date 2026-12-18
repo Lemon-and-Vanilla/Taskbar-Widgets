@@ -1799,6 +1799,18 @@ namespace TaskbarWidgets
                 "{'balls': 2, 'strikes': 1, 'outs': 1, 'onFirst': true, 'onThird': true, 'lastPlay': {'text': 'Single to left'}}")), "mlb");
             ss.SetTestState(bbState); ss.Track("mlb:801", true); hs.UpdateNow(sw); hs.TogglePanel(sw);
             Check(FindAll<TextBlock>(hs.LastPanelRoot).Any(t => t.Text == "2-1  ·  1 out  ·  on 1st & 3rd"), "baseball card: count, outs, runners");
+            {
+                var b1 = SportsLogic.Parse(SportsBoard(SportsEvent("801", "in", "Top 5th", "MIL", "4", "TB", "1", nowUtc, "{'balls': 2, 'strikes': 1, 'outs': 1, 'onFirst': true}")), "mlb")[0];
+                var b2 = SportsLogic.Parse(SportsBoard(SportsEvent("801", "in", "Top 5th", "MIL", "4", "TB", "1", nowUtc, "{'balls': 3, 'strikes': 1, 'outs': 1, 'onFirst': true}")), "mlb")[0];
+                var b3 = SportsLogic.Parse(SportsBoard(SportsEvent("801", "in", "Top 5th", "MIL", "4", "TB", "1", nowUtc, "{'balls': 2, 'strikes': 1, 'outs': 1, 'onFirst': true, 'onSecond': true}")), "mlb")[0];
+                Check(b1.Signature != b2.Signature && b1.Signature != b3.Signature && b1.Signature == b1.Signature, "a new ball, or a runner moving, counts as a change (the open pop-up redraws)");
+            }
+            hs.ClosePanel(false);
+            var calledState = new SportsState();
+            calledState.Games["ncaaf"] = SportsLogic.Parse(SportsBoard(SportsEvent("702", "post", "Postponed", "AA", "0", "HH", "0", nowUtc).Replace("'state': 'post'", "'state': 'post', 'completed': false")), "ncaaf");
+            ss.SetTestState(calledState); ss.Track("ncaaf:702", true); hs.UpdateNow(sw); hs.TogglePanel(sw);
+            var calledCard = FindAll<Border>(hs.LastPanelRoot).FirstOrDefault(b => (b.Tag as string) == "card:ncaaf:702");
+            Check(calledCard != null && !FindAll<TextBlock>(calledCard).Any(t => t.Text == "0"), "a postponed game tracked in the pop-up shows no '0' scores");
             Check(Chrome.ScrollOf(hs.LastPanelRoot as FrameworkElement) != null && Chrome.ScrollOf(new Border()) == null && Chrome.ScrollOf(null) == null, "an open pop-up's scroll position can be kept when it refreshes");
             hs.ClosePanel(false);
             hs.Shutdown();
@@ -1972,6 +1984,10 @@ namespace TaskbarWidgets
             Check(!ph.SeekSlider.IsHitTestVisible && row().Visibility == Visibility.Visible, "Spotify won't take jumps: the playhead shows but can't be dragged");
             seeks.Clear(); ph.SeekTo(10);
             Check(seeks.Count == 0, "…and no jump is sent");
+            var canNow = live1(); canNow.CanSeek = true; ph.SetTestState(canNow); hp.UpdateNow(ph); Pump(400);
+            Check(ph.SeekSlider.IsHitTestVisible, "Spotify allows jumps again (the ad is over): the open pop-up's playhead works without a rebuild");
+            ph.SetTestState(noSeek); hp.UpdateNow(ph); Pump(400);
+            Check(!ph.SeekSlider.IsHitTestVisible, "…and stops being draggable when Spotify stops allowing it");
             var unknown = live1(); unknown.DurationSec = 0; ph.SetTestState(unknown); hp.UpdateNow(ph);
             Pump(400);
             Check(row() != null && row().Visibility == Visibility.Collapsed, "length not known: no playhead");
@@ -4360,6 +4376,9 @@ namespace TaskbarWidgets
                 string echoed = null;
                 try { echoed = CustomLogic.RunCommand("echo café"); } catch (Exception e) { echoed = "error: " + e.Message; }
                 Check(echoed == "café", "a real 'echo café' through cmd comes back as café (" + echoed + ")");
+                string quoted = null;
+                try { quoted = CustomLogic.RunCommand("\"" + Environment.GetEnvironmentVariable("ComSpec") + "\" /c echo \"a b\""); } catch (Exception e) { quoted = "error: " + e.Message; }
+                Check(quoted == "\"a b\"", "a command that starts with a quoted path and has more quotes runs (" + quoted + ")");
             }
             Check(Http.CharsetOf("text/plain; charset=windows-1252").CodePage == 1252 && Http.CharsetOf("application/json").CodePage == 65001
                   && Http.CharsetOf("text/html; charset=\"ISO-8859-1\"").CodePage == 28591 && Http.CharsetOf("text/plain; charset=nonsense").CodePage == 65001 && Http.CharsetOf(null).CodePage == 65001 && Http.CharsetOf("application/geo+json; charset=ISO-8859-1").CodePage == 65001,

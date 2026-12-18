@@ -362,7 +362,9 @@ namespace TaskbarWidgets
         {
             if (CommandHook != null) return CommandHook(command);
             if (string.IsNullOrWhiteSpace(command)) throw new InvalidOperationException("no command");
-            var psi = new ProcessStartInfo("cmd.exe", "/d /c " + command)
+            // the whole command inside one pair of quotes, with /s: otherwise cmd drops the first and last quote of a command that
+            // starts with a quoted path ("C:\Program Files\x.exe" --a "b") and it fails
+            var psi = new ProcessStartInfo("cmd.exe", "/d /s /c \"" + command + "\"")
             {
                 UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
                 // read the bytes as they are (Latin-1 keeps every byte as one char), then decide: UTF-8 if they are valid
@@ -559,7 +561,7 @@ namespace TaskbarWidgets
             string text = Shown;
             if (Vertical) text = CustomLogic.Shorten(text, 8);
             double size = Vertical ? Math.Min(d.Size, 8) : d.Size;
-            string key = string.Join("\u0001", new[] { text, d.Icon, d.Caption, d.Color, size.ToString(CultureInfo.InvariantCulture), d.Bold ? "b" : "", Vertical ? "v" : "" });
+            string key = string.Join("\u0001", new[] { d.Name, text, d.Icon, d.Caption, d.Color, size.ToString(CultureInfo.InvariantCulture), d.Bold ? "b" : "", Vertical ? "v" : "" });
             if (key == shownKey) return;
             shownKey = key;
             var brush = CustomLogic.BrushFor(d.Color);

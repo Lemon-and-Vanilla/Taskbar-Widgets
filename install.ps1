@@ -96,10 +96,12 @@ foreach ($proc in $running) {
 foreach ($proc in $running) { try { $proc.WaitForExit(10000) | Out-Null } catch { } }
 
 # keep the replaced build, then copy the new one in (retry while Windows lets go of the file)
-$copied = $false
+$copied = $false; $keptPrev = $false
 for ($i = 0; $i -lt 10 -and -not $copied; $i++) {
     try {
-        if (Test-Path $liveExe) { Copy-Item $liveExe $prevExe -Force }
+        # once: a retry after a half-finished copy must not store the half-copied file as the "previous" build
+        if (-not $keptPrev -and (Test-Path $liveExe)) { Copy-Item $liveExe $prevExe -Force }
+        $keptPrev = $true
         Copy-Item $newExe $liveExe -Force
         $copied = $true
     } catch { Start-Sleep -Seconds 1 }
@@ -107,11 +109,14 @@ for ($i = 0; $i -lt 10 -and -not $copied; $i++) {
 
 # fonts the app loads from its own folder: add any that are missing, never replace
 $fontsFrom = Join-Path $here 'fonts'; $fontsTo = Join-Path $Target 'fonts'
-if (-not (Test-Path $fontsTo)) { New-Item -ItemType Directory $fontsTo | Out-Null }
-Get-ChildItem $fontsFrom -File | ForEach-Object {
-    $dest = Join-Path $fontsTo $_.Name
-    if (-not (Test-Path $dest)) { Copy-Item $_.FullName $dest }
-}
+# a font that can't be copied must never stop the app from starting again below
+try {
+    if (-not (Test-Path $fontsTo)) { New-Item -ItemType Directory $fontsTo | Out-Null }
+    Get-ChildItem $fontsFrom -File | ForEach-Object {
+        $dest = Join-Path $fontsTo $_.Name
+        if (-not (Test-Path $dest)) { Copy-Item $_.FullName $dest }
+    }
+} catch { Write-Host "Couldn't copy a font ($($_.Exception.Message)); carrying on." -ForegroundColor Yellow }
 
 Start-Process -FilePath $liveExe -WorkingDirectory $Target | Out-Null
 if (-not $copied) {

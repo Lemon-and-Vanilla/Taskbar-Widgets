@@ -1610,6 +1610,9 @@ namespace TaskbarWidgets
                 {
                     if (k == null) return;
                     var v = k.GetValue(Name) as string;
+                    // only the installed copy: a test build (TaskbarWidgets.new.exe) started by hand must not take over
+                    // the entry, or after the next install Windows would start a file that is gone
+                    if (!string.Equals(System.IO.Path.GetFileName(Assembly.GetExecutingAssembly().Location), "TaskbarWidgets.exe", StringComparison.OrdinalIgnoreCase)) return;
                     if (v != null && !string.Equals(v, Command, StringComparison.OrdinalIgnoreCase)) k.SetValue(Name, Command);
                 }
             }
