@@ -1474,6 +1474,7 @@ namespace TaskbarWidgets
             }
             finally { RadarCache.FetchHook = orig; RadarCache.Clear(); }
 
+            if (!LiveTests) { Lines.Add("  (radar: the real servers skipped: " + LiveNote + ")"); return; }
             Group("radar: the real servers (one tile each)");
             var real = RadarCache.Frames();
             Check(real.Count >= 5, "RainViewer lists recent frames (" + real.Count + (real.Count > 0 ? ", newest " + real[real.Count - 1].Time.ToString("h:mm tt", CultureInfo.InvariantCulture) : "") + ")");
@@ -1500,6 +1501,10 @@ namespace TaskbarWidgets
         }
 
         public static object SportsBoard(params string[] events) { return J.Parse("{'events': [" + string.Join(",", events) + "]}"); }
+
+        /// <summary>Tests never contact other people's servers unless asked: set TASKBARWIDGETS_LIVE=1 for the few "real server" checks.</summary>
+        static bool LiveTests { get { return Environment.GetEnvironmentVariable("TASKBARWIDGETS_LIVE") == "1"; } }
+        const string LiveNote = "set TASKBARWIDGETS_LIVE=1 to run the checks against the real servers";
 
         static void TestSports()
         {
@@ -1835,6 +1840,7 @@ namespace TaskbarWidgets
             hs.ClosePanel(false);
             hs.Shutdown();
 
+            if (!LiveTests) { Lines.Add("  (sports: ESPN skipped: " + LiveNote + ")"); return; }
             Group("sports: ESPN for real (one league)");
             object real = null;
             try { real = Http.GetJson(SportsLeague.Find("nba").Url, 20000); } catch (Exception e) { Lines.Add("  (network: " + e.Message + ")"); }
@@ -2993,6 +2999,7 @@ namespace TaskbarWidgets
             Check(!new WeatherOcean().Segs(st).Any(x => (x.Text ?? "").Contains("Niño")), "…not there without data");
             NoThrow("the whole weather pop-up with El Niño data", delegate { var full = CannedWeather(true); full.Enso = info; WeatherPanel.Build(new PanelBuilder(500), full); });
 
+            if (!LiveTests) { Lines.Add("  (El Niño: NOAA skipped: " + LiveNote + ")"); return; }
             Group("El Niño: NOAA right now (live)");
             EnsoInfo live = null;
             NoThrow("download", delegate { live = EnsoLogic.Fetch(); });

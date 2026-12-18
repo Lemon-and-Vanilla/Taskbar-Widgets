@@ -20,7 +20,8 @@ Open problems are in `KNOWN-ISSUES.md`; keep it current.
   `selftest-results.txt`; the first line should read "passed N, failed 0".
   Every fix gets a check.
 - **Tests never contact real servers that belong to someone.** Use a stand-in on
-  localhost (see `CanvasStandIn` in `src/SelfTest.cs`).
+  localhost (see `CanvasStandIn` in `src/SelfTest.cs`). The three
+  "real server" checks (radar, ESPN, NOAA) run only with `TASKBARWIDGETS_LIVE=1`.
 - **The app has no window to close:** quit from its ⋯ menu, or
   `taskkill /PID <id> /F`.
 - **`config.json` holds the owner's settings** (location, Canvas link, keybinds)
