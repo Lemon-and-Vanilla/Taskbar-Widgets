@@ -1959,6 +1959,14 @@ namespace TaskbarWidgets
             Check(seeks.Count == 1 && Math.Abs(seeks[0] - 0.5 * 206.5) < 0.5 && Math.Abs(ph.State.PositionAt(DateTime.UtcNow) - 103.25) < 1, "letting go: one jump, to the middle (" + string.Join(",", seeks.Select(v => v.ToString("0.0"))) + ")");
             ph.SetTestState(live1()); hp.UpdateNow(ph);
             Check(Math.Abs(ph.State.PositionAt(DateTime.UtcNow) - 103.25) < 1, "a reading from just before the jump doesn't throw the playhead back");
+            for (int k = 0; k < 20; k++) Pump(100);   // two seconds of the song playing after the jump
+            double atPause = ph.State.PositionAt(DateTime.UtcNow);
+            var playPause = FindAll<Grid>(hp.LastPanelRoot).FirstOrDefault(g => (g.Tag as int?) == 1);
+            if (playPause != null) playPause.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left) { RoutedEvent = UIElement.MouseLeftButtonUpEvent });
+            var pausedReading = live1(); pausedReading.Playing = false; pausedReading.PositionSec = 95.5; ph.SetTestState(pausedReading); hp.UpdateNow(ph);
+            Check(playPause != null && !ph.State.Playing && Math.Abs(ph.State.PositionAt(DateTime.UtcNow) - atPause) < 1.0,
+                  "pausing soon after a jump: the playhead stays where the song stopped, not back at the jump (" + atPause.ToString("0.0") + " vs " + ph.State.PositionAt(DateTime.UtcNow).ToString("0.0") + ")");
+            ph.SetTestState(live1()); hp.UpdateNow(ph);
             var noSeek = live1(); noSeek.CanSeek = false; ph.SetTestState(noSeek); hp.UpdateNow(ph);
             hp.ClosePanel(false); hp.TogglePanel(ph);
             Check(!ph.SeekSlider.IsHitTestVisible && row().Visibility == Visibility.Visible, "Spotify won't take jumps: the playhead shows but can't be dragged");

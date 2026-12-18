@@ -249,7 +249,10 @@ namespace TaskbarWidgets.Widgets
                     {
                         // where the jump has got to by now (a reading taken just before the jump still has the old spot)
                         double moved = next.Playing ? Math.Max(0, (DateTime.UtcNow - seekAtUtc).TotalSeconds) : 0;
-                        next = WithPosition(next, seekTarget.Value + moved, DateTime.UtcNow);
+                        double expected = seekTarget.Value + moved;
+                        // Spotify's own reading is already there (or near): trust it again from now on
+                        if (Math.Abs(next.PositionAt(DateTime.UtcNow) - expected) < 1.5) seekTarget = null;
+                        else next = WithPosition(next, expected, DateTime.UtcNow);
                     }
                 }
                 // still under the lock: a click (FlipNow) between the check above and this write would be undone
@@ -527,6 +530,9 @@ namespace TaskbarWidgets.Widgets
                 optimisticPlaying = want;
                 optimisticTrack = cur.TrackKey;
                 optimisticUntilUtc = DateTime.UtcNow.AddSeconds(OptimisticSeconds);
+                // a jump made a moment ago is still being waited for: count from where the song is now, or pausing
+                // would snap the playhead back to the jump's spot (and resuming would count the paused time)
+                if (seekTarget != null) { seekTarget = cur.PositionAt(DateTime.UtcNow); seekAtUtc = DateTime.UtcNow; }
                 state = WithPlaying(state.Present ? state : cur, want);
             }
             if (Host == null) return;
