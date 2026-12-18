@@ -4139,6 +4139,19 @@ namespace TaskbarWidgets
                     Check(Math.Abs((J.Num(J.Parse(File.ReadAllText(tf)), "profiles", "ONE", "layout", "section:a", "x") ?? 0) - 2) < 0.001, "…and once the whole file is there, the change is saved on top of it");
                 }
 
+                // the save at quit finds the file still cut off: it is written (nothing runs later), and a copy of the broken one is kept
+                {
+                    string qdir = Path.Combine(tmp, "quitcut"); Directory.CreateDirectory(qdir);
+                    string qf = Path.Combine(qdir, "config.json");
+                    var qa = new Config(qf, "ONE"); qa.Set("layout", "section:a", "x", 1); qa.Save();
+                    qa = new Config(qf, "ONE");
+                    string qwhole = File.ReadAllText(qf);
+                    File.WriteAllText(qf, qwhole.Substring(0, qwhole.Length / 2));
+                    qa.Set("layout", "section:a", "x", 2); qa.SaveFinal();
+                    Check(Math.Abs((J.Num(J.Parse(File.ReadAllText(qf)), "profiles", "ONE", "layout", "section:a", "x") ?? 0) - 2) < 0.001 && Directory.GetFiles(qdir, "config.json.before-*.bak").Length == 1,
+                          "the save at quit over a file that is still cut off writes, and keeps a copy of what was there");
+                }
+
                 // OneDrive hands this PC an older file that lacks the other PC's profile: the save that drops it keeps what was known
                 {
                     string dd = Path.Combine(tmp, "dropped"); Directory.CreateDirectory(dd);

@@ -807,8 +807,9 @@ namespace TaskbarWidgets
             foreach (var m in MachinesDict.Values.Select(Dict))
                 if (m != null && m.ContainsKey("profile") && m["profile"] as string == active) m["profile"] = theirName;
             Log.Write("this PC's profile was renamed on another PC: now \"" + theirName + "\"");
+            string oldActive = active;
             active = theirName;
-            layoutBaseProfile = theirName;   // the same layout under its new name: keep merging it
+            if (layoutBaseProfile == oldActive) layoutBaseProfile = theirName;   // the same layout under its new name: keep merging it
         }
 
         int saveQueued;
@@ -857,20 +858,22 @@ namespace TaskbarWidgets
                 try
                 {
                     Dictionary<string, object> disk = null;
-                    bool busy = false, transient = false, broken = false;
+                    bool busy = false, transient = false, broken = false, formatFail = false;
                     // OneDrive or antivirus may hold the file, or a sync may have it empty for a moment: look again a few
                     // times. Writing without having seen what the other PC saved would replace its changes with our older view.
                     for (int attempt = 0; attempt < 5; attempt++)
                     {
-                        busy = false; transient = false; broken = false; disk = null;
-                        try { disk = ReadFile(path); break; }
+                        busy = false; transient = false; broken = false; formatFail = false; disk = null;
+                        try { disk = ReadFile(path); busySkips = 0; break; }
                         catch (IOException) { busy = true; transient = true; }
-                        catch (FormatException) { transient = busySkips < 10; broken = !transient; }
-                        catch (ArgumentException) { transient = busySkips < 10; broken = !transient; }   // what the JSON reader throws for text cut off part-way   // half-synced or empty: look again; if it stays that way it is overwritten, after a copy is kept
+                        catch (FormatException) { transient = busySkips < 10; broken = !transient; formatFail = true; }
+                        catch (ArgumentException) { transient = busySkips < 10; broken = !transient; formatFail = true; }   // what the JSON reader throws for text cut off part-way   // half-synced or empty: look again; if it stays that way it is overwritten, after a copy is kept
                         catch { /* broken right now (kept as config.json.bad at startup): write ours */ }
                         if (!transient) break;
                         System.Threading.Thread.Sleep(150);
                     }
+                    // a cut-off file that is still cut off at quit (or at a start that couldn't read it) is written over: keep a copy
+                    if (transient && formatFail && (final || unreadAtStart)) broken = true;
                     if (transient && !unreadAtStart && !final)
                     {
                         // still held or empty: don't write blind. Try again in a moment (a few times; the next change saves too)
@@ -916,7 +919,7 @@ namespace TaskbarWidgets
                         {
                             string before = BeforeBackupPath(DateTime.Now);
                             // when something is being dropped, what this PC knew has it and the file no longer does: keep that
-                            if (dropped && preMerge != null) File.WriteAllText(before, preMerge, new UTF8Encoding(false));
+                            if (dropped && preMerge != null && !disk.ContainsKey("layout")) File.WriteAllText(before, preMerge, new UTF8Encoding(false));
                             else File.Copy(path, before, true);
                             Prune(Path.GetFileName(path) + ".before-*.bak", BeforeBackupsKept);
                             Log.Write("config: kept a copy as " + Path.GetFileName(before) + " before saving (it was an old-format file, or another PC's layout was gone from it)");
