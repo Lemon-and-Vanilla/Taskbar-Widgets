@@ -4024,6 +4024,17 @@ namespace TaskbarWidgets
 
         /// <summary>Replays a real mix-up: an old build on one PC wrote the old format over the shared file, wiping the
         /// other PC's profile. The other PC's own backup must still hold its layout afterwards.</summary>
+        /// <summary>A parsed config with one profile (and its machine entries) taken out, for building the file an out-of-date sync would hand back.</summary>
+        static object RemoveProfile(object parsed, string profile)
+        {
+            var root = parsed as Dictionary<string, object>;
+            var profs = root != null && root.ContainsKey("profiles") ? root["profiles"] as Dictionary<string, object> : null;
+            if (profs != null) profs.Remove(profile);
+            var machs = root != null && root.ContainsKey("machines") ? root["machines"] as Dictionary<string, object> : null;
+            if (machs != null) machs.Remove(profile);
+            return root;
+        }
+
         static void TestConfigBackups()
         {
             Group("config backups");
@@ -4111,6 +4122,38 @@ namespace TaskbarWidgets
                     rc.Save();
                     Check(J.Parse(File.ReadAllText(rf)) != null && Convert.ToString(J.Get(J.Parse(File.ReadAllText(rf)), "profiles", rc.Profile, "layout", "w:looked-at", "enabled")) == "False",
                           "an entry that exists here only because it was looked at doesn't undo the other PC's change");
+                }
+
+                // a file that is cut off half-way (a sync in progress) is looked at again before it is written over, and kept if it stays that way
+                {
+                    string tdir = Path.Combine(tmp, "truncated"); Directory.CreateDirectory(tdir);
+                    string tf = Path.Combine(tdir, "config.json");
+                    var ta = new Config(tf, "ONE"); ta.Set("layout", "section:a", "x", 1); ta.Save();
+                    ta = new Config(tf, "ONE");
+                    string whole = File.ReadAllText(tf);
+                    File.WriteAllText(tf, whole.Substring(0, whole.Length / 2));
+                    ta.Set("layout", "section:a", "x", 2); ta.Save();
+                    Check(!ta.LastSaveOk || Directory.GetFiles(tdir, "config.json.before-*.bak").Length == 0, "a half-written file isn't written over at once (the save waits and tries again)");
+                    File.WriteAllText(tf, whole);   // the sync finishes
+                    System.Threading.Thread.Sleep(1200);
+                    Check(Math.Abs((J.Num(J.Parse(File.ReadAllText(tf)), "profiles", "ONE", "layout", "section:a", "x") ?? 0) - 2) < 0.001, "…and once the whole file is there, the change is saved on top of it");
+                }
+
+                // OneDrive hands this PC an older file that lacks the other PC's profile: the save that drops it keeps what was known
+                {
+                    string dd = Path.Combine(tmp, "dropped"); Directory.CreateDirectory(dd);
+                    string df = Path.Combine(dd, "config.json");
+                    var da = new Config(df, "ONE"); da.Set("layout", "section:a", "x", 1); da.Save();
+                    var dbb = new Config(df, "TWO"); dbb.Set("layout", "section:a", "x", 2); dbb.Save();
+                    da = new Config(df, "ONE");                                             // ONE starts again: it finds its profile and knows TWO's
+                    da.Set("layout", "section:a", "x", 3); da.Save();
+                    string stripped = J.Write(RemoveProfile(J.Parse(File.ReadAllText(df)), "TWO"));
+                    File.WriteAllText(df, stripped);                                         // the file ONE gets back is missing TWO
+                    da.Set("layout", "section:a", "x", 4); da.Save();
+                    var befores = Directory.GetFiles(dd, "config.json.before-*.bak");
+                    Check(befores.Length == 1 && J.Num(J.Parse(File.ReadAllText(befores[0])), "profiles", "TWO", "layout", "section:a", "x") == 2,
+                          "a save that drops the other PC's profile first keeps a copy that still has it (" + befores.Length + " copies)");
+                    Check(J.Num(J.Parse(File.ReadAllText(da.BackupPath)), "profiles", "TWO", "layout", "section:a", "x") == 2, "…and doesn't replace this PC's last good copy with the version without it");
                 }
 
                 // a profile with nothing in it (just made, or emptied elsewhere) never becomes the "last good" copy

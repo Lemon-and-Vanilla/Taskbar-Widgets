@@ -382,9 +382,9 @@ namespace TaskbarWidgets
                 // nothing changed since the last copy (a save with the same settings): leave the files alone, since
                 // OneDrive uploads every file that is written
                 if (text == lastBackedUp && File.Exists(BackupPath) && File.Exists(DailyBackupPath(DateTime.Now))) return;
-                lastBackedUp = text;
                 File.WriteAllText(BackupPath, text, new UTF8Encoding(false));
                 File.WriteAllText(DailyBackupPath(DateTime.Now), text, new UTF8Encoding(false));
+                lastBackedUp = text;   // only once both are written: a half-written copy (disk full) is written again next time
                 Prune(Path.GetFileName(path) + "." + SafeMachine + ".????-??-??.bak", DailyBackupsKept);
             }
             catch (Exception e) { Log.Error("backing up config", e); }
@@ -857,15 +857,16 @@ namespace TaskbarWidgets
                 try
                 {
                     Dictionary<string, object> disk = null;
-                    bool busy = false, transient = false;
+                    bool busy = false, transient = false, broken = false;
                     // OneDrive or antivirus may hold the file, or a sync may have it empty for a moment: look again a few
                     // times. Writing without having seen what the other PC saved would replace its changes with our older view.
                     for (int attempt = 0; attempt < 5; attempt++)
                     {
-                        busy = false; transient = false; disk = null;
+                        busy = false; transient = false; broken = false; disk = null;
                         try { disk = ReadFile(path); break; }
                         catch (IOException) { busy = true; transient = true; }
-                        catch (FormatException fe) { transient = fe.Message == EmptyMessage && busySkips < 10; }   // an empty file that stays empty is treated as missing
+                        catch (FormatException) { transient = busySkips < 10; broken = !transient; }
+                        catch (ArgumentException) { transient = busySkips < 10; broken = !transient; }   // what the JSON reader throws for text cut off part-way   // half-synced or empty: look again; if it stays that way it is overwritten, after a copy is kept
                         catch { /* broken right now (kept as config.json.bad at startup): write ours */ }
                         if (!transient) break;
                         System.Threading.Thread.Sleep(150);
@@ -883,7 +884,8 @@ namespace TaskbarWidgets
                     var savedLayout = new Dictionary<string, string>();
                     List<KeyValuePair<string, string>> savedRenames;
                     string[] savedDeleted, savedCreated;
-                    bool risky, backUpMine;
+                    bool risky, backUpMine, dropped;
+                    string preMerge = null;
                     lock (sync)
                     {
                         if (busy && unreadAtStart) return;   // busy again: no backup was made of it, so don't write over it
@@ -895,10 +897,13 @@ namespace TaskbarWidgets
                             return;
                         }
                         mergeDropped = false;
+                        preMerge = disk != null ? J.Write(data) : null;   // what this PC knew before the file's version was merged in
                         if (disk != null) MergeFrom(disk);
                         // an old build's file (a single "layout"), or another PC's layout about to go: keep the file as it is now
-                        risky = disk != null && (disk.ContainsKey("layout") || mergeDropped);
-                        backUpMine = foundMine && Child(Child(ProfilesDict, active), "layout").Count > 0;   // never let an empty layout become the "last good" copy
+                        risky = broken || (disk != null && (disk.ContainsKey("layout") || mergeDropped));
+                        dropped = disk != null && mergeDropped;
+                        // a save that drops another PC's profile must not also overwrite this PC's last good copy with the post-drop text
+                        backUpMine = foundMine && !dropped && Child(Child(ProfilesDict, active), "layout").Count > 0;   // never let an empty layout become the "last good" copy
                         text = J.Write(data);
                         // what this file will hold; it becomes "what's on disk" only once the file is really written
                         savedProfile = SnapshotInto(savedSettings, savedLayout);
@@ -910,7 +915,9 @@ namespace TaskbarWidgets
                         try
                         {
                             string before = BeforeBackupPath(DateTime.Now);
-                            File.Copy(path, before, true);
+                            // when something is being dropped, what this PC knew has it and the file no longer does: keep that
+                            if (dropped && preMerge != null) File.WriteAllText(before, preMerge, new UTF8Encoding(false));
+                            else File.Copy(path, before, true);
                             Prune(Path.GetFileName(path) + ".before-*.bak", BeforeBackupsKept);
                             Log.Write("config: kept a copy as " + Path.GetFileName(before) + " before saving (it was an old-format file, or another PC's layout was gone from it)");
                         }
