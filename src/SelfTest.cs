@@ -1068,6 +1068,8 @@ namespace TaskbarWidgets
             Check(refused.Line1 == "Reconnect Canvas" && refused.Line2 == "CALENDAR LINK REFUSED", "a link Canvas no longer accepts: asks to reconnect");
             var unreachable = CanvasDue.Summarize(src, new CanvasState { FeedMode = true, Error = "Canvas: UnknownError" }, cv.Now());
             Check(unreachable.Line1 == "Canvas" && unreachable.Line2 == "CAN'T REACH CANVAS" && unreachable.Count == 0, "no data yet and no network: says it can't reach Canvas, not 'All caught up'");
+            var staleEmpty = CanvasDue.Summarize(src, new CanvasState { FeedMode = true, Error = "Couldn't reach Canvas just now; showing data from 3:00 PM.", Stale = true }, cv.Now());
+            Check(staleEmpty.Line2 != "CAN'T REACH CANVAS", "an account that really has nothing due isn't called unreachable after one network blip");
             {
                 var missed = new CanvasState { FeedMode = true, Items = new List<CanvasItem> { new CanvasItem { Uid = "m1", Title = "Missed", Course = "X", Due = cv.Now().AddMinutes(-3) }, new CanvasItem { Uid = "m2", Title = "Coming", Course = "X", Due = cv.Now().AddHours(5) } } };
                 var sm = CanvasDue.Summarize(src, missed, cv.Now());

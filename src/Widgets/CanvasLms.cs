@@ -42,6 +42,7 @@ namespace TaskbarWidgets.Widgets
         public List<CanvasItem> Items = new List<CanvasItem>();
         public List<CanvasGrade> Grades = new List<CanvasGrade>();
         public string Error;          // shown in the pop-up; null when all went well
+        public bool Stale;            // Error is only "this is the last good reading": the data itself was read fine
         public bool AuthFailed;       // the token / feed link was refused: needs setting up again
         public bool FeedMode;         // from the calendar feed: due dates only (no submissions, no grades)
         public int Hidden;            // feed mode: how many you've marked done
@@ -601,7 +602,7 @@ namespace TaskbarWidgets.Widgets
                     if (prev != null && !prev.AuthFailed)
                     {
                         prev.Refusals = inARow;
-                        prev.Error = "Canvas didn't accept the calendar link just now; trying again soon. Showing data from " + prev.Time.ToString("h:mm tt", CultureInfo.InvariantCulture) + ".";
+                        prev.Stale = true; prev.Error = "Canvas didn't accept the calendar link just now; trying again soon. Showing data from " + prev.Time.ToString("h:mm tt", CultureInfo.InvariantCulture) + ".";
                         return prev;
                     }
                     s.Refusals = inARow;
@@ -618,7 +619,7 @@ namespace TaskbarWidgets.Widgets
                 if (prev != null && !prev.AuthFailed)
                 {
                     prev.Refusals = 0;   // refusals only count when they come one after another
-                    prev.Error = "Couldn't reach Canvas just now; showing data from " + prev.Time.ToString("h:mm tt", CultureInfo.InvariantCulture) + ".";
+                    prev.Stale = true; prev.Error = "Couldn't reach Canvas just now; showing data from " + prev.Time.ToString("h:mm tt", CultureInfo.InvariantCulture) + ".";
                     return prev;
                 }
                 s.Error = "Couldn't reach Canvas. Retrying in a couple of minutes.";
@@ -678,7 +679,7 @@ namespace TaskbarWidgets.Widgets
                 if (prev != null && !prev.AuthFailed)
                 {
                     // keep showing the last good data, with a note
-                    prev.Error = "Couldn't reach Canvas just now; showing data from " + prev.Time.ToString("h:mm tt", CultureInfo.InvariantCulture) + ".";
+                    prev.Stale = true; prev.Error = "Couldn't reach Canvas just now; showing data from " + prev.Time.ToString("h:mm tt", CultureInfo.InvariantCulture) + ".";
                     return prev;
                 }
                 s.Error = "Couldn't reach Canvas. Retrying in a couple of minutes.";
@@ -760,7 +761,7 @@ namespace TaskbarWidgets.Widgets
             if (s == null) { r.Line1 = "Canvas"; r.Line2 = "LOADING…"; r.Color = Theme.Dim; return r; }
             if (s.AuthFailed) { r.Line1 = "Reconnect Canvas"; r.Line2 = s.FeedMode ? "CALENDAR LINK REFUSED" : "ACCESS TOKEN REFUSED"; r.Color = Theme.Warn; return r; }
             // nothing was ever read (no network yet): say so, rather than "all caught up"
-            if (s.Error != null && s.Items.Count == 0) { r.Line1 = "Canvas"; r.Line2 = "CAN'T REACH CANVAS"; r.Color = Theme.Dim; return r; }
+            if (s.Error != null && !s.Stale && s.Items.Count == 0) { r.Line1 = "Canvas"; r.Line2 = "CAN'T REACH CANVAS"; r.Color = Theme.Dim; return r; }
             var open = CanvasLogic.OpenItems(s, now);
             var overdue = open.Where(i => CanvasLogic.Bucket(i, now) == DueBucket.Overdue).ToList();
             var soon = open.Where(i => { var b = CanvasLogic.Bucket(i, now); return b == DueBucket.Today || b == DueBucket.Week; }).ToList();
@@ -865,7 +866,7 @@ namespace TaskbarWidgets.Widgets
             Section(p, "DUE TODAY", Lumen.Warning, open.Where(i => CanvasLogic.Bucket(i, now) == DueBucket.Today).ToList(), now, 8);
             Section(p, "NEXT 7 DAYS", Lumen.Blue, open.Where(i => CanvasLogic.Bucket(i, now) == DueBucket.Week).ToList(), now, 10);
             Section(p, "LATER", Lumen.Muted, open.Where(i => CanvasLogic.Bucket(i, now) == DueBucket.Later).ToList(), now, 5);
-            if (open.Count == 0 && !(s.Error != null && s.Items.Count == 0)) { p.Head("ASSIGNMENTS"); p.Line("Nothing due in the next three weeks.", Lumen.Muted, 9); }
+            if (open.Count == 0 && !(s.Error != null && !s.Stale && s.Items.Count == 0)) { p.Head("ASSIGNMENTS"); p.Line("Nothing due in the next three weeks.", Lumen.Muted, 9); }
             if (s.FeedMode)
             {
                 var note = Lumen.Text("From your calendar feed: due dates only. Mark finished work with ✓ to hide it. "
