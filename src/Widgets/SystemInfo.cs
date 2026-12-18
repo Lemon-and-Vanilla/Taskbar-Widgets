@@ -309,6 +309,8 @@ namespace TaskbarWidgets.Widgets
                      || d.Contains("vethernet") || d.Contains("loopback") || d.Contains("pseudo"));
         }
 
+        List<NetworkInterface> netAdapters;
+        long netListedTicks;
         void SampleNetwork(SysFast s, long now)
         {
             var current = new Dictionary<string, long[]>();
@@ -316,9 +318,14 @@ namespace TaskbarWidgets.Widgets
             long busiestTotal = -1;
             try
             {
-                foreach (var n in NetworkInterface.GetAllNetworkInterfaces())
+                // listing the adapters costs about 7 ms, reading one's counters 0.05 ms: list them every 15 seconds, read every second
+                if (netAdapters == null || now - netListedTicks > TimeSpan.TicksPerSecond * 15)
                 {
-                    if (!CountsAsNetwork(n)) continue;
+                    netAdapters = NetworkInterface.GetAllNetworkInterfaces().Where(CountsAsNetwork).ToList();
+                    netListedTicks = now;
+                }
+                foreach (var n in netAdapters)
+                {
                     try
                     {
                         var st = n.GetIPStatistics();
@@ -326,7 +333,7 @@ namespace TaskbarWidgets.Widgets
                         long total = st.BytesReceived + st.BytesSent;
                         if (total > busiestTotal) { busiestTotal = total; busiest = n.Description; }
                     }
-                    catch { /* adapter went away while we read it */ }
+                    catch { netAdapters = null; /* adapter went away while we read it: list them again next time */ }
                 }
             }
             catch (Exception e) { Log.Error("system: network", e); return; }
