@@ -4091,6 +4091,28 @@ namespace TaskbarWidgets
                 Check(count("config.json.before-*.bak") == Config.BeforeBackupsKept && Directory.GetFiles(tmp, "config.json.before-*.bak").Any(n => !n.Contains("2020")),
                     "only the last " + Config.BeforeBackupsKept + " before-copies are kept, the newest among them");
 
+                // two PCs on one profile: a rename on one, and entries that only exist because something looked at them
+                {
+                    string rd = Path.Combine(tmp, "renamemerge"); Directory.CreateDirectory(rd);
+                    string rf = Path.Combine(rd, "config.json");
+                    var ra = new Config(rf, "ONE");
+                    ra.Set("layout", "section:a", "x", 1); ra.Save();
+                    var rb = new Config(rf, "TWO");
+                    rb.SwitchProfile("ONE"); rb.Save();
+                    rb.Set("layout", "section:a", "x", 7); rb.Save();               // TWO moves it...
+                    string newName = "Renamed";
+                    Check(ra.RenameProfile("ONE", newName), "ONE renames the shared profile");
+                    ra.Save();                                                      // ...and ONE, not having seen that, saves under the new name
+                    var rafter = J.Parse(File.ReadAllText(rf));
+                    Check(J.Num(rafter, "profiles", newName, "layout", "section:a", "x") == 7, "a rename here doesn't throw away what the other PC moved meanwhile (" + J.Num(rafter, "profiles", newName, "layout", "section:a", "x") + ")");
+                    var rc = new Config(rf, "ONE"); rc.Get("layout", "w:looked-at", "pos");   // just looking creates an empty entry
+                    var rd2 = new Config(rf, "TWO");
+                    rd2.Set("layout", "w:looked-at", "enabled", false); rd2.Save();
+                    rc.Save();
+                    Check(J.Parse(File.ReadAllText(rf)) != null && Convert.ToString(J.Get(J.Parse(File.ReadAllText(rf)), "profiles", rc.Profile, "layout", "w:looked-at", "enabled")) == "False",
+                          "an entry that exists here only because it was looked at doesn't undo the other PC's change");
+                }
+
                 // a profile with nothing in it (just made, or emptied elsewhere) never becomes the "last good" copy
                 {
                     string ed = Path.Combine(tmp, "emptylayout"); Directory.CreateDirectory(ed);

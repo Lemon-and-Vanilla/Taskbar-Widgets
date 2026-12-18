@@ -568,8 +568,11 @@ namespace TaskbarWidgets
         /// <summary>Two PCs on one profile: take the other PC's version of every layout entry this PC hasn't changed.</summary>
         void MergeActiveLayout(Dictionary<string, object> theirProfiles)
         {
-            if (active == null || layoutBaseProfile != active || !theirProfiles.ContainsKey(active)) return;
-            var theirsP = Dict(theirProfiles[active]);
+            if (active == null || layoutBaseProfile != active) return;
+            // the other PC may still have it under the name it had before a rename made here
+            string theirKey = theirProfiles.ContainsKey(active) ? active : renamed.Where(kv => kv.Value == active && theirProfiles.ContainsKey(kv.Key)).Select(kv => kv.Key).FirstOrDefault();
+            if (theirKey == null) return;
+            var theirsP = Dict(theirProfiles[theirKey]);
             var theirs = theirsP != null && theirsP.ContainsKey("layout") ? Dict(theirsP["layout"]) : null;
             if (theirs == null) return;
             var mine = Child(Child(ProfilesDict, active), "layout");
@@ -578,7 +581,7 @@ namespace TaskbarWidgets
                 string was;
                 bool known = layoutBase.TryGetValue(k, out was);
                 string now = mine.ContainsKey(k) ? J.Write(mine[k]) : null;
-                bool untouched = known ? now == was : now == null;
+                bool untouched = known ? now == was : (now == null || now == "{}");   // an entry only created by reading it (no value in it) isn't an edit
                 if (!untouched) continue;
                 if (theirs.ContainsKey(k)) mine[k] = theirs[k]; else mine.Remove(k);
             }
@@ -697,7 +700,7 @@ namespace TaskbarWidgets
                 data["profiles"] = rebuilt;
                 foreach (var m in MachinesDict.Values.Select(Dict))
                     if (m != null && m.ContainsKey("profile") && m["profile"] as string == oldName) m["profile"] = n;
-                if (active == oldName) active = n;
+                if (active == oldName) { active = n; if (layoutBaseProfile == oldName) layoutBaseProfile = n; }
                 // remember it for the merge: another PC may still be saved under the old name
                 foreach (string k in renamed.Keys.ToList()) if (renamed[k] == oldName) renamed[k] = n;
                 if (created.Remove(oldName))
@@ -805,6 +808,7 @@ namespace TaskbarWidgets
                 if (m != null && m.ContainsKey("profile") && m["profile"] as string == active) m["profile"] = theirName;
             Log.Write("this PC's profile was renamed on another PC: now \"" + theirName + "\"");
             active = theirName;
+            layoutBaseProfile = theirName;   // the same layout under its new name: keep merging it
         }
 
         int saveQueued;
