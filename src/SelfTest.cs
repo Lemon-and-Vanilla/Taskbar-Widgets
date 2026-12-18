@@ -4494,6 +4494,31 @@ namespace TaskbarWidgets
                 Check(st.Kind == k && st.Id.Length > 0 && st.Name.Length > 0 && (k == CustomDef.Web || k == CustomDef.Command_ || st.Problem() == null), "starter for a " + k + " widget");
             }
 
+            {
+                // a save that can't reach config.json says so on the My widgets list (it used to say nothing there)
+                string cd = Path.Combine(Path.GetTempPath(), "tw-custsave-" + Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(cd);
+                string cp = Path.Combine(cd, "config.json");
+                try
+                {
+                    var ccfg = new Config(cp, "TESTPC");
+                    ccfg.Save();
+                    var chost = new Host(ccfg, true, new Widget[0]) { AutoSchedule = false };
+                    chost.Start();
+                    chost.SaveCustom(new CustomDef { Id = "t1", Name = "T", Kind = CustomDef.Text_, Text = "hi" });
+                    var cview = new SettingsView(chost);
+                    cview.Show(SettingsView.Custom);
+                    File.SetAttributes(cp, FileAttributes.ReadOnly);
+                    cview.Duplicate("t1");
+                    Check(cview.StatusText.Contains("couldn't be written"), "duplicating while config.json can't be written: the list warns (" + cview.StatusText + ")");
+                    cview.Delete("t1");
+                    Check(cview.StatusText.Contains("couldn't be written"), "…and deleting too");
+                    File.SetAttributes(cp, FileAttributes.Normal);
+                    chost.Shutdown();
+                }
+                finally { try { File.SetAttributes(cp, FileAttributes.Normal); Directory.Delete(cd, true); } catch { } }
+            }
+
             var oldFetch = CustomLogic.FetchHook; var oldCmd = CustomLogic.CommandHook;
             try
             {
