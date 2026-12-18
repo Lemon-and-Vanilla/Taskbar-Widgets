@@ -273,7 +273,17 @@ namespace TaskbarWidgets
                 using (var resp = (HttpWebResponse)req.GetResponse())
                 using (var stream = resp.GetResponseStream())
                 using (var reader = new StreamReader(stream, CharsetOf(resp.ContentType)))
-                    return reader.ReadToEnd();
+                {
+                    // not ReadToEnd: a stream that never ends (a radio stream, a huge file, a slow drip) would fill memory and
+                    // keep the widget busy for ever. Cut at 8 million characters or after a generous total time.
+                    var sb = new StringBuilder();
+                    var buf = new char[65536];
+                    var clock = System.Diagnostics.Stopwatch.StartNew();
+                    long deadlineMs = Math.Max(30000L, timeoutMs * 3L);
+                    int n;
+                    while (sb.Length < 8000000 && clock.ElapsedMilliseconds < deadlineMs && (n = reader.Read(buf, 0, buf.Length)) > 0) sb.Append(buf, 0, n);
+                    return sb.ToString();
+                }
             }
             catch (WebException e)
             {
