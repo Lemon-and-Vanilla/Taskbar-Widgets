@@ -2966,6 +2966,7 @@ namespace TaskbarWidgets
             Check(EnsoLogic.Phase(0.7) == "El Niño" && EnsoLogic.Phase(-0.7) == "La Niña" && EnsoLogic.Phase(0.2) == "Neutral"
                   && EnsoLogic.Color(1) == EnsoLogic.Warm && EnsoLogic.Color(-1) == EnsoLogic.Cool && EnsoLogic.Color(0) == Theme.Dim, "phase and colour: warm orange, cool blue, grey");
             Check(EnsoLogic.AnomText(3.3, true) == "+3.3 °C (+5.9 °F)" && EnsoLogic.AnomText(-0.6, false) == "−0.6 °C", "anomaly text, with °F for Fahrenheit users");
+            Check(EnsoLogic.AnomText(-0.04, false) == "+0.0 °C" && EnsoLogic.AnomText(-0.04, true) == "+0.0 °C (+0.0 °F)" && EnsoLogic.AnomText(-0.06, false) == "−0.1 °C", "a tiny negative anomaly reads +0.0, never '−0.0'");
             Check(EnsoLogic.SeasonText("ASO 2026") == "Aug–Oct 2026" && EnsoLogic.SeasonText("DJF 2027") == "Dec–Feb 2027" && EnsoLogic.SeasonText("XYZ") == "XYZ", "ONI season in words");
 
             var info = new EnsoInfo { Weeks = weeks, OniSeason = "ASO 2026", Oni = 2.46, Status = "El Niño Advisory", Synopsis = "El Niño continues to strengthen." };

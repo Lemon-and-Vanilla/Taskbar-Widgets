@@ -115,12 +115,12 @@ namespace TaskbarWidgets
             };
             var bar = ScrollBarStyle;
             if (bar != null) scroll.Resources[typeof(System.Windows.Controls.Primitives.ScrollBar)] = bar;
-            // too tall to fit: leave room for the scroll bar, so it doesn't sit on top of wide content
+            // too tall to fit (the room inside is the height minus 34: 16 + 16 padding, 1 + 1 edge): leave room for the scroll bar, so it doesn't sit on top of wide content
             // (radar, graphs) and cut off its right edge
             try
             {
                 content.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-                if (content.DesiredSize.Height > Math.Max(120, maxHeight) - 26 && !double.IsNaN(content.Width) && content.Width > 0)
+                if (content.DesiredSize.Height > Math.Max(120, maxHeight) - 34 && !double.IsNaN(content.Width) && content.Width > 0)
                     scroll.Width = content.Width + content.Margin.Left + content.Margin.Right
                                    + (bar != null ? ScrollBarWidth + ScrollBarGap : SystemParameters.VerticalScrollBarWidth + 6);
             }
