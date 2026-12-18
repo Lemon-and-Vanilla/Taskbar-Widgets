@@ -163,7 +163,7 @@ namespace TaskbarWidgets
             if (name == Config.Profile) return true;
             if (!Config.SwitchProfile(name)) return false;
             Log.Write("profile: now using \"" + name + "\"");
-            Config.SaveSoon();   // not on the UI thread: a held file would freeze the bar (the save at quit is direct)
+            Config.Save();   // direct: the merge with the other PC's latest has to happen before the layout is drawn
             ReloadLayout();
             return true;
         }
