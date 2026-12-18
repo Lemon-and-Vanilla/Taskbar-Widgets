@@ -369,14 +369,14 @@ namespace TaskbarWidgets.Widgets
             if (!l.Contains(uid)) l.Add(uid);
             if (l.Count > 500) l.RemoveRange(0, l.Count - 500);   // keep the list small
             cfg.Set("settings", "canvas", "done", l.Cast<object>().ToList());
-            cfg.Save();
+            cfg.SaveSoon();
             ApplyHidden();
         }
 
         public void UnhideAll()
         {
             cfg.Set("settings", "canvas", "done", new List<object>());
-            cfg.Save();
+            cfg.SaveSoon();
             ApplyHidden();
         }
 
@@ -481,7 +481,7 @@ namespace TaskbarWidgets.Widgets
             cfg.Set("settings", "canvas", "domain", domain);
             cfg.Set("settings", "canvas", "token", CanvasToken.Protect(token));
             cfg.Set("settings", "canvas", "user", userName);
-            cfg.Save();
+            cfg.SaveSoon();
             state = null;
             Invalidate();
             Log.Write("canvas: connected to " + domain);
@@ -496,7 +496,7 @@ namespace TaskbarWidgets.Widgets
             cfg.Set("settings", "canvas", "domain", uri.Host);
             cfg.Set("settings", "canvas", "token", null);
             cfg.Set("settings", "canvas", "user", null);
-            cfg.Save();
+            cfg.SaveSoon();
             state = null;
             Invalidate();
             Log.Write("canvas: connected to the calendar feed on " + uri.Host);
@@ -508,7 +508,7 @@ namespace TaskbarWidgets.Widgets
             cfg.Set("settings", "canvas", "feed", null);
             cfg.Set("settings", "canvas", "token", null);
             cfg.Set("settings", "canvas", "user", null);
-            cfg.Save();
+            cfg.SaveSoon();
             state = null;
             Invalidate();
             Log.Write("canvas: disconnected");
@@ -599,7 +599,7 @@ namespace TaskbarWidgets.Widgets
                 if (!CanvasLogic.FeedGoneForGood(inARow))
                 {
                     // one "not found" / "forbidden" can be a maintenance page or a firewall hiccup: look again soon
-                    if (prev != null && !prev.AuthFailed)
+                    if (prev != null && !prev.AuthFailed && HoldsRealData(prev))
                     {
                         prev.Refusals = inARow;
                         prev.Stale = true; prev.Error = "Canvas didn't accept the calendar link just now; trying again soon. Showing data from " + prev.Time.ToString("h:mm tt", CultureInfo.InvariantCulture) + ".";
@@ -616,7 +616,7 @@ namespace TaskbarWidgets.Widgets
             catch (Exception e)
             {
                 Log.Error("canvas: calendar feed", e);
-                if (prev != null && !prev.AuthFailed)
+                if (prev != null && !prev.AuthFailed && HoldsRealData(prev))
                 {
                     prev.Refusals = 0;   // refusals only count when they come one after another
                     prev.Stale = true; prev.Error = "Couldn't reach Canvas just now; showing data from " + prev.Time.ToString("h:mm tt", CultureInfo.InvariantCulture) + ".";
@@ -626,6 +626,10 @@ namespace TaskbarWidgets.Widgets
             }
             return s;
         }
+
+        /// <summary>Is this the result of a fetch that worked (possibly with a "showing data from…" note), as opposed to one that
+        /// failed and has nothing in it? Only the first is worth showing again when the next fetch fails too.</summary>
+        static bool HoldsRealData(CanvasState prev) { return prev.Error == null || prev.Stale; }
 
         CanvasState Fetch(CanvasState prev)
         {
@@ -676,7 +680,7 @@ namespace TaskbarWidgets.Widgets
             catch (Exception e)
             {
                 Log.Error("canvas: fetch", e);
-                if (prev != null && !prev.AuthFailed)
+                if (prev != null && !prev.AuthFailed && HoldsRealData(prev))
                 {
                     // keep showing the last good data, with a note
                     prev.Stale = true; prev.Error = "Couldn't reach Canvas just now; showing data from " + prev.Time.ToString("h:mm tt", CultureInfo.InvariantCulture) + ".";

@@ -394,7 +394,7 @@ namespace TaskbarWidgets
                 outputDone.WaitOne(2000);
                 string text;
                 lock (sb) text = sb.ToString();
-                string first = text.Split('\n').Select(x => x.Trim()).FirstOrDefault(x => x.Length > 0) ?? "";   // only the line shown decides its encoding
+                string first = text.Split('\n').Select(x => x.Trim(' ', '\t', '\r')).FirstOrDefault(x => x.Length > 0) ?? "";   // only the line shown decides its encoding (not Trim(): it would eat the last byte of "à", 0xA0, read as Latin-1)
                 string line = Shorten(DecodeOutput(Latin1.GetBytes(first)), 200);
                 if (string.IsNullOrEmpty(line)) throw new InvalidOperationException("the command printed nothing");
                 return line;

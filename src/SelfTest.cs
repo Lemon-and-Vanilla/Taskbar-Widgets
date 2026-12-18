@@ -4447,6 +4447,9 @@ namespace TaskbarWidgets
                 string echoed = null;
                 try { echoed = CustomLogic.RunCommand("echo café"); } catch (Exception e) { echoed = "error: " + e.Message; }
                 Check(echoed == "café", "a real 'echo café' through cmd comes back as café (" + echoed + ")");
+                string echoed2 = null;
+                try { echoed2 = CustomLogic.RunCommand("echo voilà"); } catch (Exception e) { echoed2 = "error: " + e.Message; }
+                Check(echoed2 == "voilà", "a word ending in à keeps its last byte (it is 0xA0, which Trim() would strip) (" + echoed2 + ")");
                 string quoted = null;
                 try { quoted = CustomLogic.RunCommand("\"" + Environment.GetEnvironmentVariable("ComSpec") + "\" /c echo \"a b\""); } catch (Exception e) { quoted = "error: " + e.Message; }
                 Check(quoted == "\"a b\"", "a command that starts with a quoted path and has more quotes runs (" + quoted + ")");
