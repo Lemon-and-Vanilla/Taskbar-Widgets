@@ -1308,6 +1308,7 @@ namespace TaskbarWidgets
                 var pn = new PanelBuilder(WeatherPanel.Width);
                 WeatherPanel.Build(pn, st);
                 Check(FindAll<RadarView>(pn.Root).Count == 0 && FindAll<TextBlock>(pn.Root).Any(t => t.Text == "Radar needs your location."), "no location: a note instead of the radar");
+                Check(!FindAll<TextBlock>(pn.Root).Any(t => t.Text.Contains("click to pause")), "…and no 'click to pause' for a radar that isn't there");
                 Group("weather pop-up: 10-day forecast");
                 var tw = J.Parse("{'current': {'temperature_2m': 60}, 'daily': {'time': ['2026-11-16','2026-11-17','2026-11-18','bad','2026-11-20','2026-11-21','2026-11-22','2026-11-23','2026-11-24','2026-11-25','2026-11-26','2026-11-27'],"
                     + "'weather_code': [0, 61, 95, 3, null, 71, 2, 1, 45, 80, 0, 0],"

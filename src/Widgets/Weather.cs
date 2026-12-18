@@ -1158,10 +1158,43 @@ namespace TaskbarWidgets.Widgets
             p.Add(row);
         }
 
+        /// <summary>Alerts for the user's own area. Active ones go near the top of the pop-up, right under
+        /// the current conditions: a warning is the most urgent thing there.</summary>
+        static void AddLocalAlerts(PanelBuilder p, WxState s, List<LocalAlert> local)
+        {
+            p.Head("ALERTS FOR YOUR AREA (" + local.Count + ")", local.Count > 0 ? NwsColors.TextBrush(local[0].Event) : null);
+            if (local.Count > 0)
+            {
+                foreach (var a in local.Take(5))
+                {
+                    var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 0) };
+                    row.Children.Add(new System.Windows.Shapes.Ellipse
+                    {
+                        Width = 9, Height = 9, Fill = NwsColors.OfficialBrush(a.Event), Margin = new Thickness(0, 1, 7, 0),
+                        VerticalAlignment = VerticalAlignment.Center, ToolTip = "Official NWS colour"
+                    });
+                    row.Children.Add(Lumen.Text(a.Event + (a.Count > 1 ? "  ×" + a.Count : ""), NwsColors.TextBrush(a.Event), 10, true));
+                    p.Add(row);
+                    foreach (string headline in a.Headlines.Take(2))
+                    {
+                        var h = Lumen.Text(headline, Lumen.Muted, 8);
+                        h.TextWrapping = TextWrapping.Wrap;
+                        h.Margin = new Thickness(16, 0, 0, 0);
+                        p.Add(h);
+                    }
+                }
+                if (local.Count > 5) p.Line("+ " + (local.Count - 5) + " more alert types", Lumen.Muted, 8);
+            }
+            else p.Line(J.Bool(s.LocalAlerts, "unsupported") == true ? "Not available here (US National Weather Service only)."
+                : s.LocalAlerts == null ? "Alert feed isn't available right now." : "No active alerts.", Lumen.Muted, 9);
+        }
+
         static void AddRadar(PanelBuilder p, WxState s)
         {
-            HeadWithNote(p, "RADAR", "last 2 hours · click to pause");
-            if (s.Lat == null || s.Lon == null || double.IsNaN(s.Lat.Value) || double.IsNaN(s.Lon.Value))
+            bool placed = !(s.Lat == null || s.Lon == null || double.IsNaN(s.Lat.Value) || double.IsNaN(s.Lon.Value));
+            // the note describes the radar: without one it would promise something that isn't there
+            HeadWithNote(p, "RADAR", placed ? "last 2 hours · click to pause" : "");
+            if (!placed)
             {
                 p.Line("Radar needs your location.", Lumen.Muted, 9);
                 return;
@@ -1438,6 +1471,9 @@ namespace TaskbarWidgets.Widgets
             }
             else p.Line("Current conditions aren't available right now.", Lumen.Muted, 9);
 
+            var local = WeatherAlerts.LocalAlerts(s);
+            bool alertsOnTop = local.Count > 0;
+            if (alertsOnTop) AddLocalAlerts(p, s, local);
             AddRadar(p, s);
             AddGraphs(p, s);
             AddTenDay(p, s);
@@ -1459,32 +1495,7 @@ namespace TaskbarWidgets.Widgets
             else p.Line("No ocean data found near this location.", Lumen.Muted, 9);
             EnsoLogic.AddToPanel(p, s.Enso, imp);
 
-            var local = WeatherAlerts.LocalAlerts(s);
-            p.Head("ALERTS FOR YOUR AREA (" + local.Count + ")", local.Count > 0 ? NwsColors.TextBrush(local[0].Event) : null);
-            if (local.Count > 0)
-            {
-                foreach (var a in local.Take(5))
-                {
-                    var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 0) };
-                    row.Children.Add(new System.Windows.Shapes.Ellipse
-                    {
-                        Width = 9, Height = 9, Fill = NwsColors.OfficialBrush(a.Event), Margin = new Thickness(0, 1, 7, 0),
-                        VerticalAlignment = VerticalAlignment.Center, ToolTip = "Official NWS colour"
-                    });
-                    row.Children.Add(Lumen.Text(a.Event + (a.Count > 1 ? "  ×" + a.Count : ""), NwsColors.TextBrush(a.Event), 10, true));
-                    p.Add(row);
-                    foreach (string headline in a.Headlines.Take(2))
-                    {
-                        var h = Lumen.Text(headline, Lumen.Muted, 8);
-                        h.TextWrapping = TextWrapping.Wrap;
-                        h.Margin = new Thickness(16, 0, 0, 0);
-                        p.Add(h);
-                    }
-                }
-                if (local.Count > 5) p.Line("+ " + (local.Count - 5) + " more alert types", Lumen.Muted, 8);
-            }
-            else p.Line(J.Bool(s.LocalAlerts, "unsupported") == true ? "Not available here (US National Weather Service only)."
-                : s.LocalAlerts == null ? "Alert feed isn't available right now." : "No active alerts.", Lumen.Muted, 9);
+            if (!alertsOnTop) AddLocalAlerts(p, s, local);
 
             IList storms = J.List(s.Storms, "activeStorms");
             p.Head("TROPICAL ACTIVITY (" + storms.Count + ")", storms.Count > 0 ? Lumen.Danger : null);
