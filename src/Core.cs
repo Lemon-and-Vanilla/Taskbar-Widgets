@@ -883,7 +883,7 @@ namespace TaskbarWidgets
                         if (disk != null) MergeFrom(disk);
                         // an old build's file (a single "layout"), or another PC's layout about to go: keep the file as it is now
                         risky = disk != null && (disk.ContainsKey("layout") || mergeDropped);
-                        backUpMine = foundMine;
+                        backUpMine = foundMine && Child(Child(ProfilesDict, active), "layout").Count > 0;   // never let an empty layout become the "last good" copy
                         text = J.Write(data);
                         // what this file will hold; it becomes "what's on disk" only once the file is really written
                         savedProfile = SnapshotInto(savedSettings, savedLayout);
