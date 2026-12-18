@@ -1514,6 +1514,8 @@ namespace TaskbarWidgets
         static bool LiveTests { get { return Environment.GetEnvironmentVariable("TASKBARWIDGETS_LIVE") == "1"; } }
         const string LiveNote = "set TASKBARWIDGETS_LIVE=1 to run the checks against the real servers";
 
+        [System.Runtime.InteropServices.DllImport("kernel32.dll", EntryPoint = "GetOEMCP")] static extern uint GetOEMCPForTest();
+
         static void TestSports()
         {
             var origImg = RadarCache.FetchHook;
@@ -4488,10 +4490,11 @@ namespace TaskbarWidgets
                       "weather somewhere else: the pop-up says its times are that place's");
             }
             {
-                var oem = Encoding.GetEncoding(CultureInfo.CurrentCulture.TextInfo.OEMCodePage);
+                int oemPage = (int)GetOEMCPForTest();   // Windows' console code page, whatever the region format
+                var oem = Encoding.GetEncoding(oemPage);
                 Check(CustomLogic.DecodeOutput(Encoding.UTF8.GetBytes("café 21°")) == "café 21°" && CustomLogic.DecodeOutput(oem.GetBytes("café")) == "café"
                       && CustomLogic.DecodeOutput(new byte[0]) == "" && CustomLogic.DecodeOutput(Encoding.ASCII.GetBytes("42")) == "42",
-                      "command output: UTF-8 or the console code page (cp" + CultureInfo.CurrentCulture.TextInfo.OEMCodePage + "), accents kept either way");
+                      "command output: UTF-8 or the console code page (cp" + oemPage + "), accents kept either way");
                 string echoed = null;
                 try { echoed = CustomLogic.RunCommand("echo café"); } catch (Exception e) { echoed = "error: " + e.Message; }
                 Check(echoed == "café", "a real 'echo café' through cmd comes back as café (" + echoed + ")");

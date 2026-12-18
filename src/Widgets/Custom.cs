@@ -349,12 +349,15 @@ namespace TaskbarWidgets
 
         /// <summary>A command's output: UTF-8 when it is valid UTF-8 (PowerShell 7, Python, most new tools), else the
         /// console's own code page (cmd's built-ins, Windows PowerShell, older tools).</summary>
+        [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern uint GetOEMCP();
+
         public static string DecodeOutput(byte[] bytes)
         {
             if (bytes == null || bytes.Length == 0) return "";
             try { return new UTF8Encoding(false, true).GetString(bytes).TrimStart('\uFEFF'); }
             catch (DecoderFallbackException) { }
-            try { return Encoding.GetEncoding(System.Globalization.CultureInfo.CurrentCulture.TextInfo.OEMCodePage).GetString(bytes); }
+            // the console's code page is Windows' (system locale), not the one the region format (the culture) implies
+            try { return Encoding.GetEncoding((int)GetOEMCP()).GetString(bytes); }
             catch { return Encoding.Default.GetString(bytes); }
         }
 
