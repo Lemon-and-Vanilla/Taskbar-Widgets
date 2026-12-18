@@ -1900,6 +1900,11 @@ namespace TaskbarWidgets
             Check(new SpotifyState { Present = true, Playing = true, PositionSec = 50, PositionAtUtc = t0 }.PositionAt(t0.AddSeconds(5)) == 0
                 && new SpotifyState { DurationSec = 100, PositionSec = double.NaN }.PositionAt(t0) == 0 && new SpotifyState { DurationSec = 100, PositionSec = -5 }.PositionAt(t0) == 0,
                 "no length known, or a broken position: 0");
+            var stale = new SpotifyState { Present = true, Playing = true, DurationSec = 206.5, PositionSec = 95, PositionAtUtc = SpotifyNowPlaying.ReadingTime(t0.AddMinutes(-30), t0, true) };
+            Check(Math.Abs(stale.PositionAt(t0) - 95) < 1e-9 && SpotifyNowPlaying.ReadingTime(t0.AddSeconds(-4.5), t0, true) == t0.AddSeconds(-4.5)
+                && SpotifyNowPlaying.ReadingTime(t0.AddMinutes(-30), t0, false) == t0.AddMinutes(-30) && SpotifyNowPlaying.ReadingTime(new DateTime(1601, 1, 1), t0, false) == t0
+                && SpotifyNowPlaying.ReadingTime(t0.AddMinutes(1), t0, true) == t0,
+                "a playing reading stamped 30 minutes ago (left from a pause) counts from now, not from the end of the song; a 4.5 s old one is kept");
             Check(SpotifyState.Clock(0) == "0:00" && SpotifyState.Clock(83.9) == "1:23" && SpotifyState.Clock(600) == "10:00" && SpotifyState.Clock(3723) == "1:02:03"
                 && SpotifyState.Clock(-4) == "0:00" && SpotifyState.Clock(double.NaN) == "0:00" && SpotifyState.Clock(double.PositiveInfinity) == "0:00", "times read 1:23, 10:00, 1:02:03");
 

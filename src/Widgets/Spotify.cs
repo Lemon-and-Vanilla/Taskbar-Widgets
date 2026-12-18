@@ -92,7 +92,7 @@ namespace TaskbarWidgets.Widgets
         double? seekTarget;
         string seekTrack;
         DateTime seekAtUtc, seekUntilUtc;
-        public static double SeekGraceSeconds = 2;
+        public static double SeekGraceSeconds = 6;   // Spotify reports its spot every 4-5 s
 
         volatile SpotifyState state = new SpotifyState();
         public SpotifyState State { get { return state; } }
@@ -306,10 +306,7 @@ namespace TaskbarWidgets.Widgets
                 next.StartSec = start;
                 next.DurationSec = end - start;
                 next.PositionSec = Math.Max(0, Math.Min(end - start, tl.Position.TotalSeconds - start));
-                DateTime at = tl.LastUpdatedTime.UtcDateTime;
-                DateTime now = DateTime.UtcNow;
-                // a missing or odd time stamp: take the reading as of now
-                next.PositionAtUtc = at.Year < 2000 || at > now.AddSeconds(5) || at < now.AddHours(-12) ? now : at;
+                next.PositionAtUtc = ReadingTime(tl.LastUpdatedTime.UtcDateTime, DateTime.UtcNow, next.Playing);
                 try { var info = s.GetPlaybackInfo(); next.CanSeek = info != null && info.Controls != null && info.Controls.IsPlaybackPositionEnabled; }
                 catch { next.CanSeek = false; }
             }
@@ -318,6 +315,16 @@ namespace TaskbarWidgets.Widgets
                 next.DurationSec = 0;
                 Log.Error("spotify: reading the song position", e);
             }
+        }
+
+        /// <summary>When a position reading was true. Spotify refreshes it every few seconds while playing; a missing,
+        /// future or (while playing) stale time stamp, e.g. one left from before a long pause, counts as now, so the
+        /// playhead never races ahead by the length of the pause.</summary>
+        public static DateTime ReadingTime(DateTime stampUtc, DateTime nowUtc, bool playing)
+        {
+            if (stampUtc.Year < 2000 || stampUtc > nowUtc.AddSeconds(5)) return nowUtc;
+            if (playing && stampUtc < nowUtc.AddSeconds(-10)) return nowUtc;
+            return stampUtc;
         }
 
         // ---- notifications ------------------------------------------------------------------
