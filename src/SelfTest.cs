@@ -1099,6 +1099,10 @@ namespace TaskbarWidgets
             for (int i = 0; i < hours; i++) sb.Append(i > 0 ? "," : "").Append(holes && i % 5 == 1 ? "null" : ((i * 13) % 101).ToString(CultureInfo.InvariantCulture));
             sb.Append("], 'precipitation': [");
             for (int i = 0; i < hours - (holes ? 10 : 0); i++) sb.Append(i > 0 ? "," : "").Append(i % 9 == 0 ? "0.12" : i % 4 == 0 ? "-1" : "0");
+            sb.Append("], 'wind_speed_10m': [");
+            for (int i = 0; i < hours; i++) sb.Append(i > 0 ? "," : "").Append(holes && i % 6 == 2 ? "null" : Http.Num(9 + 6 * Math.Sin(i * Math.PI / 18), "0.0"));
+            sb.Append("], 'wind_gusts_10m': [");
+            for (int i = 0; i < hours - (holes ? 10 : 0); i++) sb.Append(i > 0 ? "," : "").Append(Http.Num(16 + 9 * Math.Sin(i * Math.PI / 18), "0.0"));
             sb.Append("]}}");
             return J.Parse(sb.ToString());
         }
@@ -1235,11 +1239,39 @@ namespace TaskbarWidgets
                 var b = bad;
                 NoThrow("graphs with " + (b == null ? "nothing" : b.Count + " points, " + b.Count(x => x.Temp != null) + " temps"), delegate
                 {
-                    var r1 = WeatherGraphs.Rain(b, 500, 70, true); var r2 = WeatherGraphs.Temperature(b, 500, 90);
-                    if (!FindAll<TextBlock>(r1).Any(t => t.Text.StartsWith("Not available")) || !FindAll<TextBlock>(r2).Any(t => t.Text.StartsWith("Not available"))) throw new Exception("expected a 'not available' note");
+                    var r1 = WeatherGraphs.Rain(b, 500, 70, true); var r2 = WeatherGraphs.Temperature(b, 500, 90); var r3 = WeatherGraphs.Wind(b, 500, 100);
+                    if (!FindAll<TextBlock>(r1).Any(t => t.Text.StartsWith("Not available")) || !FindAll<TextBlock>(r2).Any(t => t.Text.StartsWith("Not available"))
+                        || !FindAll<TextBlock>(r3).Any(t => t.Text.StartsWith("Not available"))) throw new Exception("expected a 'not available' note");
                 });
             }
-            NoThrow("graphs with holes and a tiny size", delegate { WeatherGraphs.Rain(holey, 3, 3, true); WeatherGraphs.Temperature(holey, 3, 3); });
+            NoThrow("graphs with holes and a tiny size", delegate { WeatherGraphs.Rain(holey, 3, 3, true); WeatherGraphs.Temperature(holey, 3, 3); WeatherGraphs.Wind(holey, 3, 3); });
+
+            Group("weather graphs: wind");
+            Check(pts.All(q => q.Wind != null && q.Gust != null) && Math.Abs(pts[0].Wind.Value - (9 + 6 * Math.Sin(2 * Math.PI / 18))) < 0.06, "hourly wind and gusts are read (" + pts[0].Wind + ", " + pts[0].Gust + ")");
+            Check(holey.Any(q => q.Wind == null) && holey.Skip(68).All(q => q.Gust == null) && holey[67].Gust != null && holey.Where(q => q.Wind != null).All(q => q.Wind > 2),
+                "missing wind and a short gust list stay empty instead of shifting");
+            var wgc = WeatherGraphs.Wind(pts, 500, 100) as Canvas;
+            var wl = wgc == null ? null : FindAll<System.Windows.Shapes.Polyline>(wgc).FirstOrDefault(l => (l.Tag as string) == "wind");
+            var gl = wgc == null ? null : FindAll<System.Windows.Shapes.Polyline>(wgc).FirstOrDefault(l => (l.Tag as string) == "gusts");
+            Check(wl != null && gl != null && wl.Points.Count == 72 && gl.Points.Count == 72 && gl.StrokeDashArray.Count > 0, "a solid wind line and a dashed gust line, one point an hour");
+            Check(wl != null && wl.Points.Concat(gl.Points).All(q => q.Y >= 0 && q.Y <= 100 - WeatherGraphs.AxisBottom && q.X >= WeatherGraphs.AxisLeft - 0.01 && q.X <= 500 && !double.IsNaN(q.Y)), "both lines stay inside the axes");
+            Check(wl != null && Enumerable.Range(0, 72).All(k => gl.Points[k].Y <= wl.Points[k].Y + 0.01), "gusts are drawn above the wind");
+            var wy = wgc == null ? new List<string>() : FindAll<TextBlock>(wgc).Where(t => (t.Tag as string) == "y").Select(t => t.Text).ToList();
+            Check(wy.Count >= 2 && wy[0] == "0" && wy.All(t => !t.Contains("mph")), "the scale starts at 0, numbers only (" + string.Join(",", wy) + ")");
+            Check(wy.Contains("25") || wy.Contains("20") || wy.Contains("30"), "the scale reaches the strongest gust (" + string.Join(",", wy) + ")");
+            var calmPts = pts.Select(q => new HourPoint { Time = q.Time, Wind = 1 + (q.Time.Hour % 2), Gust = 3 }).ToList();
+            var calm = WeatherGraphs.Wind(calmPts, 500, 100) as Canvas;
+            var cl = calm == null ? null : FindAll<System.Windows.Shapes.Polyline>(calm).First(l => (l.Tag as string) == "wind");
+            var cy = calm == null ? new List<string>() : FindAll<TextBlock>(calm).Where(t => (t.Tag as string) == "y").Select(t => t.Text).ToList();
+            Check(cl != null && cl.Points.All(q => q.Y > 100 - WeatherGraphs.AxisBottom - 0.25 * (100 - WeatherGraphs.AxisBottom - 14)) && cy.Contains("10"),
+                "a calm day stays a low line on a 0-10 scale (" + string.Join(",", cy) + ")");
+            var noGust = pts.Select(q => new HourPoint { Time = q.Time, Wind = q.Wind }).ToList();
+            Check(FindAll<System.Windows.Shapes.Polyline>(WeatherGraphs.Wind(noGust, 500, 100)).Count(l => (l.Tag as string) == "gusts") == 0, "no gust data: no gust line");
+            Check(WeatherGraphs.Wind(Hourly.From(J.Parse("{'hourly': {'time': ['2026-11-14T03:00','2026-11-14T04:00'], 'temperature_2m': [3, 1]}}"), 72), 500, 100) is Border,
+                "a forecast kept from before (no hourly wind): 'not available'");
+            Check(WeatherPanel.WindNote(pts, true) == "up to " + Wx.R(pts.Max(q => q.Wind)) + " mph  ·  gusts (dashed) to " + Wx.R(pts.Max(q => q.Gust))
+                && WeatherPanel.WindNote(pts, false).Contains(" km/h  ·  gusts (dashed) to ") && WeatherPanel.WindNote(noGust, true) == "up to " + Wx.R(pts.Max(q => q.Wind)) + " mph"
+                && WeatherPanel.WindNote(null, true) == "" && WeatherPanel.WindNote(new List<HourPoint>(), false) == "", "wind heading note (" + WeatherPanel.WindNote(pts, true) + ")");
 
             Group("weather pop-up: radar and graphs in place");
             var orig = RadarCache.FetchHook;
@@ -1261,6 +1293,8 @@ namespace TaskbarWidgets
                     return -1;
                 };
                 int iRadar = at("RADAR"), iRain = at("RAIN · NEXT 3 DAYS"), iTemp = at("TEMPERATURE · NEXT 3 DAYS"), iOcean = at("OCEAN");
+                int iWind = at("WIND · NEXT 3 DAYS");
+                Check(iTemp < iWind && iWind < iOcean && FindAll<Canvas>(pp.Root).Any(cv => (cv.Tag as string) == "windgraph"), "the wind graph comes after temperature (" + iTemp + "," + iWind + ")");
                 Check(iRadar > 0 && iRadar < iRain && iRain < iTemp && iTemp < iOcean, "order: details, radar, rain, temperature, then ocean… (" + iRadar + "," + iRain + "," + iTemp + "," + iOcean + ")");
                 Check(!texts.Contains("FORECAST"), "the old forecast cards are gone (their highs/lows are on the temperature graph)");
                 Check(texts.Any(t => t.StartsWith("up to ") && t.Contains("% chance")) && texts.Any(t => t.Contains("° to ")), "graph headings summarise the next 3 days");
@@ -4789,6 +4823,15 @@ namespace TaskbarWidgets
                     WeatherSource.For(h).SetTestState(CannedWeather(true));
                     foreach (var w in h.Widgets.OfType<WeatherBase>()) h.UpdateNow(w);
                     if (weather.Count > 0) SavePanel(h, weather[0], Path.Combine(outDir, "test-panel-weather-busy.png"));
+                    var gpts = Hourly.From(HourlyWeather(80, false), 72);
+                    var graphs = new StackPanel { Width = WeatherPanel.Width };
+                    graphs.Children.Add(WeatherGraphs.Rain(gpts, WeatherPanel.Width, WeatherPanel.RainHeight, true));
+                    graphs.Children.Add(new Border { Height = 10 });
+                    graphs.Children.Add(WeatherGraphs.Temperature(gpts, WeatherPanel.Width, WeatherPanel.TempHeight));
+                    graphs.Children.Add(new Border { Height = 10 });
+                    graphs.Children.Add(Lumen.Text(WeatherPanel.WindNote(gpts, true), Lumen.Muted, 8));
+                    graphs.Children.Add(WeatherGraphs.Wind(gpts, WeatherPanel.Width, WeatherPanel.WindHeight));
+                    SavePng(graphs, Path.Combine(outDir, "test-weather-graphs.png"), Theme.B("#101010"));
                     if (spotify != null)
                     {
                         spotify.ReadVolumeFn = delegate(string n) { return new AppVolumeReading { Found = true, Level = 0.65f }; };

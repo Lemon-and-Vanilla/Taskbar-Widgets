@@ -213,7 +213,7 @@ namespace TaskbarWidgets.Widgets
                 return Http.GetJson("https://api.open-meteo.com/v1/forecast?latitude=" + Http.Num(la) + "&longitude=" + Http.Num(lo)
                     + "&current=temperature_2m,apparent_temperature,relative_humidity_2m,dew_point_2m,wind_speed_10m,"
                     + "wind_direction_10m,wind_gusts_10m,weather_code,pressure_msl,uv_index,visibility,precipitation,cloud_cover,is_day"
-                    + "&hourly=temperature_2m,precipitation_probability,precipitation&forecast_hours=73"   // trend arrow + the 3-day graphs
+                    + "&hourly=temperature_2m,precipitation_probability,precipitation,wind_speed_10m,wind_gusts_10m&forecast_hours=73"   // trend arrow + the 3-day graphs
                     + "&precipitation_unit=" + (imperial ? "inch" : "mm")
                     + "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,"
                     + "wind_speed_10m_max,wind_gusts_10m_max,wind_direction_10m_dominant,sunrise,sunset"
@@ -1143,7 +1143,7 @@ namespace TaskbarWidgets.Widgets
     public static class WeatherPanel
     {
         public const double Width = 500;
-        public const int RadarHeight = 270, RainHeight = 92, TempHeight = 116;
+        public const int RadarHeight = 270, RainHeight = 92, TempHeight = 116, WindHeight = 100;
 
         public static bool IsSevere(string severity) { return severity == "Extreme" || severity == "Severe"; }
 
@@ -1182,6 +1182,17 @@ namespace TaskbarWidgets.Widgets
             var temps = pts.Where(x => x.Temp != null).Select(x => x.Temp.Value).ToList();
             HeadWithNote(p, "TEMPERATURE · NEXT 3 DAYS", temps.Count == 0 ? "" : Wx.R(temps.Min()) + "° to " + Wx.R(temps.Max()) + "°");
             p.Add(WeatherGraphs.Temperature(pts, p.Width, TempHeight));
+            HeadWithNote(p, "WIND · NEXT 3 DAYS", WindNote(pts, s.Imperial));
+            p.Add(WeatherGraphs.Wind(pts, p.Width, WindHeight));
+        }
+
+        /// <summary>The wind graph's note: "up to 18 mph · gusts (dashed) to 31"; "" without wind data.</summary>
+        public static string WindNote(List<HourPoint> pts, bool imperial)
+        {
+            var winds = pts == null ? new List<double>() : pts.Where(x => x.Wind != null).Select(x => x.Wind.Value).ToList();
+            if (winds.Count < 2) return "";
+            var gusts = pts.Where(x => x.Gust != null).Select(x => x.Gust.Value).ToList();
+            return "up to " + Wx.R(winds.Max()) + (imperial ? " mph" : " km/h") + (gusts.Count > 0 ? "  ·  gusts (dashed) to " + Wx.R(gusts.Max()) : "");
         }
 
         public const int ForecastDays = 10;

@@ -1,7 +1,7 @@
 // The weather pop-up's live radar window and its rain / temperature graphs.
 //
 // Radar: RainViewer (free; the last ~2 hours in 10-minute frames, up to zoom level 7) on Esri's
-// dark-gray base map with its labels on top. Graphs: Open-Meteo's hourly forecast for the next 3 days.
+// dark-gray base map with its labels on top. Graphs (rain, temperature, wind): Open-Meteo's hourly forecast for the next 3 days.
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -20,7 +20,7 @@ using System.Windows.Threading;
 namespace TaskbarWidgets.Widgets
 {
     // ---- hourly data for the graphs ----------------------------------------------------------------------
-    public class HourPoint { public DateTime Time; public double? Temp, RainChance, RainAmount; }
+    public class HourPoint { public DateTime Time; public double? Temp, RainChance, RainAmount, Wind, Gust; }
 
     public static class Hourly
     {
@@ -33,6 +33,8 @@ namespace TaskbarWidgets.Widgets
             var temps = J.List(wx, "hourly", "temperature_2m");
             var pops = J.List(wx, "hourly", "precipitation_probability");
             var amts = J.List(wx, "hourly", "precipitation");
+            var winds = J.List(wx, "hourly", "wind_speed_10m");
+            var gusts = J.List(wx, "hourly", "wind_gusts_10m");
             for (int i = 0; i < times.Count; i++)
             {
                 DateTime t;
@@ -42,7 +44,9 @@ namespace TaskbarWidgets.Widgets
                     Time = t,
                     Temp = i < temps.Count ? J.ToNum(temps[i]) : null,
                     RainChance = i < pops.Count ? J.ToNum(pops[i]) : null,
-                    RainAmount = i < amts.Count ? J.ToNum(amts[i]) : null
+                    RainAmount = i < amts.Count ? J.ToNum(amts[i]) : null,
+                    Wind = i < winds.Count ? J.ToNum(winds[i]) : null,
+                    Gust = i < gusts.Count ? J.ToNum(gusts[i]) : null
                 });
             }
             list = list.OrderBy(p => p.Time).ToList();
@@ -82,7 +86,8 @@ namespace TaskbarWidgets.Widgets
     public static class WeatherGraphs
     {
         static readonly Brush Grid = Lumen.Edge, Axis = Lumen.EdgeStrong, RainLine = Theme.B("#5ca8ff"), RainFill = Theme.B("#335ca8ff"),
-                              RainBar = Theme.B("#995ca8ff"), TempLine = Theme.B("#ffb547"), TempFill = Theme.B("#26ffb547");
+                              RainBar = Theme.B("#995ca8ff"), TempLine = Theme.B("#ffb547"), TempFill = Theme.B("#26ffb547"),
+                              WindLine = Theme.B("#b392f0"), WindFill = Theme.B("#33b392f0"), GustLine = Theme.B("#99b392f0");
 
         /// <summary>Room on the left for the y labels and along the bottom for the hour labels.</summary>
         public const double AxisLeft = 38, AxisBottom = 18;
@@ -259,6 +264,40 @@ namespace TaskbarWidgets.Widgets
                     Put(c, label, lx, high ? Math.Max(9, py - 14) : Math.Max(0, Math.Min(axisY - 11, py + 2)));
                 }
             }
+            return c;
+        }
+
+        /// <summary>The lowest top of the wind graph's scale (10 mph or km/h): a calm day stays a low line.</summary>
+        public const double WindMinScale = 10;
+
+        /// <summary>Wind speed (filled line) and gusts (thinner dashed line) each hour, from 0 up (left axis in mph or
+        /// km/h; the unit is in the heading).</summary>
+        public static FrameworkElement Wind(List<HourPoint> pts, double width, double height)
+        {
+            if (pts == null || pts.Count(p => p.Wind != null) < 2) return Unavailable(width, height);
+            var c = new Canvas { Width = width, Height = height, ClipToBounds = true, Background = Lumen.Surface2, Tag = "windgraph" };
+            double left = Math.Min(AxisLeft, width / 3), right = Math.Max(left + 1, width - 6);
+            double top = 14, axisY = Math.Max(top + 1, height - AxisBottom);
+            double peak = pts.Max(p => Math.Max(p.Wind ?? 0, p.Gust ?? 0));
+            if (double.IsNaN(peak) || double.IsInfinity(peak)) peak = 0;
+            var ticks = NiceTicks(0, Math.Max(WindMinScale, peak), 3);
+            if (ticks.Count == 0 || ticks[0] != 0) ticks.Insert(0, 0);
+            double scaleTop = Math.Max(Math.Max(WindMinScale, peak), ticks[ticks.Count - 1]);
+            var x = XMap(pts.Count, left, right);
+            Func<double, double> y = v => axisY - Math.Max(0, Math.Min(scaleTop, v)) / scaleTop * (axisY - top);
+            YAxis(c, ticks, y, v => Wx.R(v), top, axisY, left, right);
+            var line = new PointCollection();
+            for (int i = 0; i < pts.Count; i++) if (pts[i].Wind != null) line.Add(new Point(x(i), y(pts[i].Wind.Value)));
+            var area = new PointCollection { new Point(line[0].X, axisY) };
+            foreach (var pt in line) area.Add(pt);
+            area.Add(new Point(line[line.Count - 1].X, axisY));
+            c.Children.Add(new Polygon { Points = area, Fill = WindFill });
+            var gust = new PointCollection();
+            for (int i = 0; i < pts.Count; i++) if (pts[i].Gust != null) gust.Add(new Point(x(i), y(pts[i].Gust.Value)));
+            if (gust.Count > 1)
+                c.Children.Add(new Polyline { Points = gust, Stroke = GustLine, StrokeThickness = 1, StrokeDashArray = new DoubleCollection { 3, 2 }, StrokeLineJoin = PenLineJoin.Round, Tag = "gusts" });
+            c.Children.Add(new Polyline { Points = line, Stroke = WindLine, StrokeThickness = 1.6, StrokeLineJoin = PenLineJoin.Round, Tag = "wind" });
+            XAxis(c, pts, x, top, axisY, left, right);
             return c;
         }
     }
