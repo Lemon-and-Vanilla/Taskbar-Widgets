@@ -68,6 +68,7 @@ namespace TaskbarWidgets
             {
                 Startup.MigrateLegacy();
                 Startup.FixPath();
+                StartMenu.Ensure(StartMenu.DefaultFolder, System.Reflection.Assembly.GetExecutingAssembly().Location);
                 var config = new Config(Path.Combine(dir, "config.json"));
                 if (config.Migrated)
                 {

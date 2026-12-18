@@ -6,6 +6,8 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Text;
 using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
@@ -1612,6 +1614,86 @@ namespace TaskbarWidgets
                 }
             }
             catch { }
+        }
+    }
+
+    /// <summary>A shortcut in the Start menu, so Windows search finds "Taskbar Widgets". Kept pointing at the running exe.</summary>
+    public static class StartMenu
+    {
+        public const string Name = "Taskbar Widgets";
+
+        public static string DefaultFolder { get { return Environment.GetFolderPath(Environment.SpecialFolder.Programs); } }
+
+        /// <summary>Make or repair the shortcut. Only the installed copy (TaskbarWidgets.exe) does this, so a
+        /// test build never takes it over. Returns true if it wrote the shortcut.</summary>
+        public static bool Ensure(string folder, string exe)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(folder) || !string.Equals(System.IO.Path.GetFileName(exe), "TaskbarWidgets.exe", StringComparison.OrdinalIgnoreCase)) return false;
+                string lnk = System.IO.Path.Combine(folder, Name + ".lnk");
+                if (File.Exists(lnk) && string.Equals(Target(lnk), exe, StringComparison.OrdinalIgnoreCase)) return false;
+                Directory.CreateDirectory(folder);
+                var link = (IShellLinkW)new ShellLink();
+                link.SetPath(exe);
+                link.SetWorkingDirectory(System.IO.Path.GetDirectoryName(exe));
+                link.SetDescription("Widgets on the Windows taskbar");
+                ((IPersistFile)link).Save(lnk, true);
+                Log.Write("start menu: shortcut " + (File.Exists(lnk) ? "made" : "not made") + ", so search finds Taskbar Widgets");
+                return true;
+            }
+            catch (Exception e) { Log.Error("start menu shortcut", e); return false; }
+        }
+
+        /// <summary>The program a shortcut opens, or null.</summary>
+        public static string Target(string lnk)
+        {
+            try
+            {
+                var link = (IShellLinkW)new ShellLink();
+                ((IPersistFile)link).Load(lnk, 0);
+                var sb = new StringBuilder(1024);
+                link.GetPath(sb, sb.Capacity, IntPtr.Zero, 0);
+                return sb.ToString();
+            }
+            catch { return null; }
+        }
+
+        [ComImport, Guid("00021401-0000-0000-C000-000000000046")]
+        class ShellLink { }
+
+        [ComImport, Guid("000214F9-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IShellLinkW
+        {
+            void GetPath([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder file, int cch, IntPtr findData, int flags);
+            void GetIDList(out IntPtr ppidl);
+            void SetIDList(IntPtr pidl);
+            void GetDescription([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder name, int cch);
+            void SetDescription([MarshalAs(UnmanagedType.LPWStr)] string name);
+            void GetWorkingDirectory([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder dir, int cch);
+            void SetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)] string dir);
+            void GetArguments([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder args, int cch);
+            void SetArguments([MarshalAs(UnmanagedType.LPWStr)] string args);
+            void GetHotkey(out short hotkey);
+            void SetHotkey(short hotkey);
+            void GetShowCmd(out int show);
+            void SetShowCmd(int show);
+            void GetIconLocation([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder path, int cch, out int icon);
+            void SetIconLocation([MarshalAs(UnmanagedType.LPWStr)] string path, int icon);
+            void SetRelativePath([MarshalAs(UnmanagedType.LPWStr)] string path, int reserved);
+            void Resolve(IntPtr hwnd, int flags);
+            void SetPath([MarshalAs(UnmanagedType.LPWStr)] string file);
+        }
+
+        [ComImport, Guid("0000010b-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IPersistFile
+        {
+            void GetClassID(out Guid clsid);
+            [PreserveSig] int IsDirty();
+            void Load([MarshalAs(UnmanagedType.LPWStr)] string file, int mode);
+            void Save([MarshalAs(UnmanagedType.LPWStr)] string file, [MarshalAs(UnmanagedType.Bool)] bool remember);
+            void SaveCompleted([MarshalAs(UnmanagedType.LPWStr)] string file);
+            void GetCurFile([MarshalAs(UnmanagedType.LPWStr)] out string file);
         }
     }
 }

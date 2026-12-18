@@ -2511,13 +2511,16 @@ namespace TaskbarWidgets
             Func<string, TextBlock> part = tag => FindAll<TextBlock>(w.View).First(t => tag.Equals(t.Tag as string));
             Func<System.Windows.Shapes.Ellipse> dot = () => FindAll<System.Windows.Shapes.Ellipse>(w.View).First(t => "dot".Equals(t.Tag as string));
             say("1\tBuffering\tMinecraft · last 30 s\t");
-            Check(Shown(sec) && NoOverlap(h) && part("top").Text == "Minecraft" && part("under").Text == "recording" && dot().Fill == Theme.Good && dot().Visibility == Visibility.Visible, "recording: the game, 'recording' and a green dot");
+            Check(Shown(sec) && NoOverlap(h) && part("top").Text == "Minecraft" && part("under").Text == "recording" && dot().Fill == ClipperWidget.RecordingColor && dot().Visibility == Visibility.Visible, "recording: the game, 'recording' and a green dot");
+            var ringShape = FindAll<System.Windows.Shapes.Path>(w.View).FirstOrDefault(t => "ring".Equals(t.Tag as string));
+            Check(ringShape != null && ringShape.Stroke == ClipperWidget.RingColor && ringShape.Data.Bounds.Width > 13 && ringShape.Data.Bounds.Top > 1.5,
+                  "the icon: a light grey ring, open at the top (" + (ringShape == null ? "none" : ringShape.Data.Bounds.ToString()) + ")");
             say("2\tBuffering\tMinecraft · last 30 s\tNo microphone was found.");
             Check(part("under").Text == "recording" && dot().Fill == Theme.Warn, "with a warning: amber");
             say("3\tNot recording\tMinecraft\tRecording keeps failing.");
             Check(part("under").Text == "not recording" && dot().Fill == Theme.Danger, "failing: red");
             say("0\tIdle\tWaiting for a game\t");
-            Check(Shown(sec) && part("top").Text == "Clipper" && part("under").Text == "not recording" && dot().Visibility == Visibility.Hidden, "idle: 'Clipper', an empty grey ring");
+            Check(Shown(sec) && part("top").Text == "Clipper" && part("under").Text == "not recording" && dot().Visibility == Visibility.Visible && dot().Fill == Theme.Dim && ringShape.Stroke == ClipperWidget.RingColor, "idle: 'Clipper', the same ring with a grey dot");
             NoThrow("pop-up opens", delegate { h.TogglePanel(w); });
             Func<string> status = () => FindAll<TextBlock>(h.LastPanelRoot).First(t => "status".Equals(t.Tag as string)).Text;
             Check(h.PanelOpen && status() == "Not recording", "…and says 'Not recording'");
@@ -2528,11 +2531,31 @@ namespace TaskbarWidgets
             Check(!w.Visible && NoOverlap(h), "Clipper closed: the item goes away");
             h.Shutdown();
 
+            TestStartMenu();
+
             Group("clipper: this PC (read only)");
             var live = new ClipperSource();
             NoThrow("reads Clipper's window", delegate { live.Read(); });
             var ls = live.State;
             Check(ls != null && !live.Read(), !ls.Running ? "Clipper isn't running" : "Clipper running: " + ls.Kind + ", hotkey " + (ls.Hotkey.Length > 0 ? "read" : "not found") + ", library " + (live.Library != null ? "found" : "not found"));
+        }
+
+        static void TestStartMenu()
+        {
+            Group("start menu shortcut (so search finds the app)");
+            string tmp = Path.Combine(Path.GetTempPath(), "tbw-selftest-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                string exe = Path.Combine(tmp, "app", "TaskbarWidgets.exe"), lnk = Path.Combine(tmp, "menu", StartMenu.Name + ".lnk");
+                Check(StartMenu.Ensure(Path.Combine(tmp, "menu"), exe) && File.Exists(lnk) && string.Equals(StartMenu.Target(lnk), exe, StringComparison.OrdinalIgnoreCase),
+                      "makes a 'Taskbar Widgets' shortcut that opens the running exe");
+                Check(!StartMenu.Ensure(Path.Combine(tmp, "menu"), exe), "…and leaves a correct one alone");
+                string moved = Path.Combine(tmp, "moved", "TaskbarWidgets.exe");
+                Check(StartMenu.Ensure(Path.Combine(tmp, "menu"), moved) && string.Equals(StartMenu.Target(lnk), moved, StringComparison.OrdinalIgnoreCase), "the app moved: the shortcut follows");
+                Check(!StartMenu.Ensure(Path.Combine(tmp, "menu"), Path.Combine(tmp, "TaskbarWidgets.new.exe")) && string.Equals(StartMenu.Target(lnk), moved, StringComparison.OrdinalIgnoreCase),
+                      "a test build never takes the shortcut over");
+            }
+            finally { try { Directory.Delete(tmp, true); } catch { } }
         }
 
         static void TestSonar()

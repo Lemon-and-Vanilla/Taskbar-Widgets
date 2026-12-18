@@ -224,7 +224,10 @@ namespace TaskbarWidgets.Widgets
 
     public class ClipperWidget : Widget
     {
-        Ellipse ring, dot;
+        System.Windows.Shapes.Path ring;
+        Ellipse dot;
+        /// <summary>The icon's colours: a light grey ring, and a dot that is grey while waiting and green while recording.</summary>
+        public static readonly Brush RingColor = Theme.B("#e6e9ef"), RecordingColor = Theme.B("#3ddc97");
         FrameworkElement icon;
         TextBlock top, under;
 
@@ -249,9 +252,10 @@ namespace TaskbarWidgets.Widgets
             bool v = Vertical;
             var row = new StackPanel { Orientation = v ? Orientation.Vertical : Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center,
                                        HorizontalAlignment = v ? HorizontalAlignment.Center : HorizontalAlignment.Left, Tag = "clipper" };
-            // a record button: a ring with a dot that fills in while recording
-            ring = new Ellipse { StrokeThickness = 1.5 };
-            dot = new Ellipse { Width = 8, Height = 8, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Tag = "dot" };
+            // Clipper's icon: a ring open at the top, like a power symbol, around a dot that turns green while recording
+            ring = new System.Windows.Shapes.Path { Data = RingShape(16, 1.8), Stroke = RingColor, StrokeThickness = 1.8,
+                                                    StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, Tag = "ring" };
+            dot = new Ellipse { Width = 7, Height = 7, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Tag = "dot" };
             var g = new Grid { Width = 16, Height = 16, Background = Theme.Hit, VerticalAlignment = VerticalAlignment.Center, Margin = v ? new Thickness(0) : new Thickness(0, 0, 7, 0), Tag = "icon" };
             g.Children.Add(ring);
             g.Children.Add(dot);
@@ -272,6 +276,26 @@ namespace TaskbarWidgets.Widgets
             return row;
         }
 
+        /// <summary>A ring with a 60° gap at the top, fitting a size × size box.</summary>
+        static Geometry RingShape(double size, double stroke)
+        {
+            double c = size / 2, r = c - stroke / 2, a = 30 * Math.PI / 180;
+            var start = new Point(c - r * Math.Sin(a), c - r * Math.Cos(a));
+            var end = new Point(c + r * Math.Sin(a), c - r * Math.Cos(a));
+            var fig = new PathFigure { StartPoint = start, IsClosed = false, IsFilled = false };
+            fig.Segments.Add(new ArcSegment(end, new Size(r, r), 0, true, SweepDirection.Counterclockwise, true));
+            var g = new PathGeometry();
+            g.Figures.Add(fig);
+            g.Freeze();
+            return g;
+        }
+
+        /// <summary>The dot: red for a problem, amber for a warning, green while recording, grey while waiting.</summary>
+        public static Brush DotColor(ClipperState s)
+        {
+            return s.Kind == ClipperKind.Problem ? Theme.Danger : s.Warning ? Theme.Warn : s.Kind == ClipperKind.Recording ? RecordingColor : Theme.Dim;
+        }
+
         static Brush ColorOf(ClipperState s)
         {
             return s.Kind == ClipperKind.Problem ? Theme.Danger : s.Warning ? Theme.Warn : s.Kind == ClipperKind.Recording ? Theme.Good : Theme.Dim;
@@ -282,9 +306,7 @@ namespace TaskbarWidgets.Widgets
             if (top == null) return;
             var s = Src.State ?? new ClipperState();
             var color = ColorOf(s);
-            ring.Stroke = color;
-            dot.Fill = color;
-            dot.Visibility = s.Kind == ClipperKind.Waiting ? Visibility.Hidden : Visibility.Visible;
+            dot.Fill = DotColor(s);
             top.Text = s.Name.Length > 0 ? s.Name : "Clipper";
             top.Foreground = s.Kind == ClipperKind.Recording ? Theme.Fg : Theme.Dim;
             under.Text = ClipperLogic.Status(s);
