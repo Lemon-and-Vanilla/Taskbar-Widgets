@@ -450,7 +450,7 @@ namespace TaskbarWidgets
                 + "'uv_index': 0.4, 'visibility': 24140, 'cloud_cover': 35},"
                 + "'daily': {'time': ['2026-11-13','2026-11-14','2026-11-15','2026-11-16'], 'weather_code': [2, 61, 95, 0],"
                 + "'temperature_2m_max': [76.1, 71.3, 64.9, 68.2], 'temperature_2m_min': [51.2, 55.8, 47.1, 44.0],"
-                + "'precipitation_probability_max': [0, 55, null, 5], 'wind_speed_10m_max': [9.1, 14.6, 22.3, 8.8],"
+                + "'precipitation_probability_max': [0, 55, null, 5], 'wind_speed_10m_max': [9.1, 14.6, 22.3, 8.8], 'wind_gusts_10m_max': [15, 24, 38.5, 13], 'wind_direction_10m_dominant': [62, 180, 270, 315],"
                 + "'sunrise': ['2026-11-13T06:52','x','x','x'], 'sunset': ['2026-11-13T17:27','x','x','x']}}");
             s.Marine = J.Parse("{'current': {'sea_surface_temperature': 73.7, 'wave_height': 0.9, 'wave_period': 4.4, 'wave_direction': 121, 'swell_wave_height': 0.3}}");
             s.Storms = J.Parse(busy ? "{'activeStorms': [{'name': 'Sara', 'classification': 'HU', 'intensity': '85', 'movementDir': 290, 'movementSpeed': 12}, {'name': null}]}"
@@ -1312,6 +1312,45 @@ namespace TaskbarWidgets
                     odd.Wx = J.Parse("{'daily': {'time': ['2026-11-16'], 'temperature_2m_max': [5], 'temperature_2m_min': [5]}}");
                     WeatherPanel.Build(new PanelBuilder(WeatherPanel.Width), odd);
                 });
+
+                Group("weather pop-up: wind in the 10-day forecast");
+                var ww = J.Parse("{'current': {'temperature_2m': 60}, 'daily': {'time': ['2026-11-16','2026-11-17','2026-11-18','2026-11-19'],"
+                    + "'temperature_2m_max': [70, 65, 58, 66], 'temperature_2m_min': [50, 52, 45, 49],"
+                    + "'wind_speed_10m_max': [9.4, 18.2, null, 0], 'wind_gusts_10m_max': [15, 31.6, 12, null], 'wind_direction_10m_dominant': [45, null, 200, 90]}}");
+                var wd = WeatherPanel.Days(ww, 10);
+                Check(wd.Count == 4 && wd[0].Wind == 9.4 && wd[0].Gust == 15 && wd[0].WindFrom == 45 && wd[1].WindFrom == null && wd[2].Wind == null, "daily wind, gusts and direction are read");
+                Check(WeatherPanel.Days(tw, 10).All(d => d.Wind == null && d.Gust == null && d.WindFrom == null), "a forecast kept from before (no wind fields): no wind, no crash");
+                Check(WeatherPanel.WindTip(wd[0], true) == "Wind up to 9 mph from the NE, gusts to 15 mph" && WeatherPanel.WindTip(wd[1], false) == "Wind up to 18 km/h, gusts to 32 km/h"
+                    && WeatherPanel.WindTip(wd[3], true) == "Wind up to 0 mph from the E" && WeatherPanel.WindTip(wd[2], true) == null && WeatherPanel.WindTip(null, true) == null,
+                    "wind tooltip wording (" + WeatherPanel.WindTip(wd[0], true) + ")");
+                Check(WeatherPanel.Gusty(25, true) && !WeatherPanel.Gusty(24.4, true) && WeatherPanel.Gusty(40, false) && !WeatherPanel.Gusty(39, false) && !WeatherPanel.Gusty(null, true),
+                    "gusty at 25 mph / 40 km/h");
+                var c0 = WeatherPanel.WindCell(wd[0], true) as Panel;
+                var a0 = c0 == null ? null : FindAll<Viewbox>(c0).FirstOrDefault(v => (v.Tag as string) == "windarrow");
+                var r0 = a0 == null ? null : a0.RenderTransform as RotateTransform;
+                Check(c0 != null && r0 != null && Math.Abs(r0.Angle - 225) < 0.01 && FindAll<TextBlock>(c0).Any(t => t.Text == "9"),
+                    "wind from the NE: arrow points SW (225°), top speed shown");
+                var c1 = WeatherPanel.WindCell(wd[1], true) as Panel;
+                Check(c1 != null && FindAll<Viewbox>(c1).Count == 0 && FindAll<TextBlock>(c1).Any(t => t.Text == "18" && t.Foreground == Lumen.Of(Theme.Warn) && Lumen.Of(Theme.Warn) != Lumen.Muted),
+                    "no direction: no arrow; gusts of 32 mph: speed in the warning colour");
+                Check(FindAll<TextBlock>(WeatherPanel.WindCell(wd[0], true)).All(t => t.Foreground == Lumen.Muted), "gusts of 15 mph: not highlighted");
+                Check(WeatherPanel.WindCell(wd[2], true) == null && WeatherPanel.WindCell(null, true) == null && FindAll<Viewbox>(WeatherPanel.WindCell(wd[3], true)).Count == 0,
+                    "no speed: no wind cell; calm: no arrow");
+                var ws = CannedWeather(false); ws.Wx = ww;
+                var wp = new PanelBuilder(WeatherPanel.Width);
+                WeatherPanel.Build(wp, ws);
+                var wg = FindAll<Grid>(wp.Root).FirstOrDefault(gg => (gg.Tag as string) == "tenday");
+                Check(wg != null && FindAll<TextBlock>(wp.Root).Any(t => t.Text == "45° to 70°  ·  wind in mph"), "the forecast's heading says the wind unit");
+                var cells = wg == null ? new List<StackPanel>() : FindAll<StackPanel>(wg).Where(x => (x.Tag as string) == "daywind").ToList();
+                Check(cells.Count == 3 && cells.Select(x => Grid.GetRow(x)).SequenceEqual(new[] { 0, 1, 3 }) && cells.All(x => Grid.GetColumn(x) == 3), "a wind cell on each day that has a speed, in its own column");
+                wp.Root.Measure(new Size(WeatherPanel.Width, double.PositiveInfinity)); wp.Root.Arrange(new Rect(0, 0, WeatherPanel.Width, wp.Root.DesiredSize.Height)); wp.Root.UpdateLayout();
+                var bars = wg == null ? new List<Grid>() : FindAll<Grid>(wg).Where(x => (x.Tag as string) == "range").ToList();
+                Check(bars.Count == 4 && bars.All(b => b.ActualWidth >= 120), "the temperature bars keep room beside the wind (" + string.Join(",", bars.Select(b => Math.Round(b.ActualWidth))) + " px)");
+                var mw = CannedWeather(false); mw.Wx = ww; mw.Imperial = false;
+                var mp = new PanelBuilder(WeatherPanel.Width);
+                WeatherPanel.Build(mp, mw);
+                Check(FindAll<TextBlock>(mp.Root).Any(t => t.Text == "45° to 70°  ·  wind in km/h"), "metric: wind in km/h");
+                Check(FindAll<TextBlock>(tp.Root).Any(t => t.Text == "30° to 80°"), "no wind in the forecast: the heading doesn't mention it");
 
                 var empty = new PanelBuilder(WeatherPanel.Width);
                 NoThrow("pop-up with no hourly data at all", delegate { WeatherPanel.Build(empty, CannedWeather(true)); WeatherPanel.Build(new PanelBuilder(500), new WxState()); });

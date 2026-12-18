@@ -216,7 +216,7 @@ namespace TaskbarWidgets.Widgets
                     + "&hourly=temperature_2m,precipitation_probability,precipitation&forecast_hours=73"   // trend arrow + the 3-day graphs
                     + "&precipitation_unit=" + (imperial ? "inch" : "mm")
                     + "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,"
-                    + "wind_speed_10m_max,sunrise,sunset"
+                    + "wind_speed_10m_max,wind_gusts_10m_max,wind_direction_10m_dominant,sunrise,sunset"
                     + "&temperature_unit=" + (imperial ? "fahrenheit" : "celsius")
                     + "&wind_speed_unit=" + (imperial ? "mph" : "kmh") + "&timezone=auto&forecast_days=" + WeatherPanel.ForecastDays);
             };
@@ -1189,7 +1189,7 @@ namespace TaskbarWidgets.Widgets
         public class DayForecast
         {
             public DateTime? Date;
-            public double? Code, Hi, Lo, RainChance;
+            public double? Code, Hi, Lo, RainChance, Wind, Gust, WindFrom;
         }
 
         /// <summary>The daily forecast as rows (up to <paramref name="max"/>), skipping days with no temperatures.</summary>
@@ -1206,7 +1206,10 @@ namespace TaskbarWidgets.Widgets
                     Code = J.Num(wx, "daily", "weather_code", i),
                     Hi = J.Num(wx, "daily", "temperature_2m_max", i),
                     Lo = J.Num(wx, "daily", "temperature_2m_min", i),
-                    RainChance = J.Num(wx, "daily", "precipitation_probability_max", i)
+                    RainChance = J.Num(wx, "daily", "precipitation_probability_max", i),
+                    Wind = J.Num(wx, "daily", "wind_speed_10m_max", i),
+                    Gust = J.Num(wx, "daily", "wind_gusts_10m_max", i),
+                    WindFrom = J.Num(wx, "daily", "wind_direction_10m_dominant", i)
                 };
                 DateTime t;
                 if (DateTime.TryParse(times[i] as string, CultureInfo.InvariantCulture, DateTimeStyles.None, out t)) d.Date = t.Date;
@@ -1222,6 +1225,39 @@ namespace TaskbarWidgets.Widgets
         {
             if (index == 0) return "Today";
             return d.Date == null ? "–" : d.Date.Value.ToString("ddd d", CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>Gusts at or above this are worth noticing (about 25 mph): the day's wind is shown in the warning colour.</summary>
+        public static bool Gusty(double? gust, bool imperial)
+        {
+            return gust != null && gust.Value >= (imperial ? 25 : 40);
+        }
+
+        /// <summary>The 10-day row's wind tooltip: "Wind up to 14 mph from the NE, gusts to 22 mph".</summary>
+        public static string WindTip(DayForecast d, bool imperial)
+        {
+            if (d == null || d.Wind == null) return null;
+            string u = imperial ? " mph" : " km/h", dir = Wx.Compass(d.WindFrom);
+            return "Wind up to " + Wx.R(d.Wind) + u + (dir.Length > 0 ? " from the " + dir : "")
+                + (d.Gust != null ? ", gusts to " + Wx.R(d.Gust) + u : "");
+        }
+
+        /// <summary>The 10-day row's wind cell: an arrow (where it blows to) and the day's top speed. Null without a speed.</summary>
+        public static FrameworkElement WindCell(DayForecast d, bool imperial)
+        {
+            if (d == null || d.Wind == null) return null;
+            var cell = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Tag = "daywind", Background = Brushes.Transparent };
+            if (d.WindFrom != null && d.Wind.Value > 0)
+            {
+                var arrow = WeatherWind.Arrow(d.WindFrom.Value, 10);
+                arrow.Margin = new Thickness(0, 0, 3, 0); arrow.VerticalAlignment = VerticalAlignment.Center;
+                cell.Children.Add(arrow);
+            }
+            var speed = Lumen.Text(Wx.R(d.Wind), Gusty(d.Gust, imperial) ? Theme.Warn : Lumen.Muted, 8.5, true);
+            speed.VerticalAlignment = VerticalAlignment.Center;
+            cell.Children.Add(speed);
+            cell.ToolTip = WindTip(d, imperial);
+            return cell;
         }
 
         static readonly Color Cold = Color.FromRgb(0x5a, 0xa9, 0xff), Mild = Color.FromRgb(0x7e, 0xe0, 0xa8), Hot = Color.FromRgb(0xff, 0x9f, 0x43);
@@ -1241,11 +1277,12 @@ namespace TaskbarWidgets.Widgets
             if (days.Count == 0) return;
             var temps = days.SelectMany(d => new[] { d.Lo, d.Hi }).Where(v => v != null).Select(v => v.Value).ToList();
             double min = temps.Min(), max = temps.Max(), span = Math.Max(1, max - min);
-            HeadWithNote(p, days.Count + "-DAY FORECAST", Wx.R(min) + "° to " + Wx.R(max) + "°");
+            bool anyWind = days.Any(d => d.Wind != null);
+            HeadWithNote(p, days.Count + "-DAY FORECAST", Wx.R(min) + "° to " + Wx.R(max) + "°" + (anyWind ? "  ·  wind in " + (s.Imperial ? "mph" : "km/h") : ""));
             double? now = J.Num(s.Wx, "current", "temperature_2m");
 
             var grid = new Grid { Tag = "tenday" };
-            foreach (double w in new[] { 62.0, 30, 46, 36, -1, 40 })
+            foreach (double w in new[] { 62.0, 30, 46, 48, 36, -1, 40 })
                 grid.ColumnDefinitions.Add(new ColumnDefinition { Width = w < 0 ? new GridLength(1, GridUnitType.Star) : new GridLength(w) });
             for (int i = 0; i < days.Count; i++)
             {
@@ -1271,17 +1308,20 @@ namespace TaskbarWidgets.Widgets
                     put(rain, 2);
                 }
 
+                var wind = WindCell(d, s.Imperial);
+                if (wind != null) put(wind, 3);
+
                 var lo = Lumen.Text(Wx.R(d.Lo) + "°", Lumen.Muted, 9.5);
                 lo.HorizontalAlignment = HorizontalAlignment.Right; lo.VerticalAlignment = VerticalAlignment.Center; lo.Margin = new Thickness(0, 0, 8, 0);
-                put(lo, 3);
+                put(lo, 4);
 
                 double fLo = ((d.Lo ?? d.Hi).Value - min) / span, fHi = ((d.Hi ?? d.Lo).Value - min) / span;
                 double? fNow = i == 0 && now != null ? (now.Value - min) / span : (double?)null;
-                put(RangeBar(fLo, fHi, fNow), 4);
+                put(RangeBar(fLo, fHi, fNow), 5);
 
                 var hi = Lumen.Text(Wx.R(d.Hi) + "°", Lumen.Ink, 9.5, true);
                 hi.VerticalAlignment = VerticalAlignment.Center; hi.Margin = new Thickness(8, 0, 0, 0);
-                put(hi, 5);
+                put(hi, 6);
             }
             p.Add(grid);
         }
