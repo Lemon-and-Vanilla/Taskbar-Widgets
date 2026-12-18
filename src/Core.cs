@@ -323,6 +323,10 @@ namespace TaskbarWidgets
         public bool Migrated { get; private set; }
 
         string active;
+        // this PC's own profile was in the file when it was read. If not (a new PC, or another PC's out-of-date copy
+        // of the file replaced it), this run never refreshes this PC's backups: they may hold the layout that was lost.
+        bool foundMine;
+        bool mergeDropped;   // the last merge removed another PC's profile or entry
         // for merging with another PC's changes when saving
         readonly Dictionary<string, string> baseline = new Dictionary<string, string>();   // shared settings as last read / written
         readonly Dictionary<string, string> renamed = new Dictionary<string, string>();    // old profile name -> new, since the last save
@@ -333,6 +337,40 @@ namespace TaskbarWidgets
             path = file;
             Machine = string.IsNullOrWhiteSpace(machine) ? SafeMachineName() : machine.Trim();
             Load();
+        }
+
+        // ---- backups (all named config.json.*, kept beside it and never committed) ----
+        public const int DailyBackupsKept = 3, BeforeBackupsKept = 5;
+
+        string SafeMachine { get { return new string(Machine.Select(ch => Path.GetInvalidFileNameChars().Contains(ch) || ch == '.' ? '_' : ch).ToArray()); } }
+
+        /// <summary>This PC's last good copy: the file as this PC last saved it with its own layout in it.</summary>
+        public string BackupPath { get { return path + "." + SafeMachine + ".bak"; } }
+
+        /// <summary>This PC's copy for one day (one per day, the last few days kept).</summary>
+        public string DailyBackupPath(DateTime day) { return path + "." + SafeMachine + "." + day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + ".bak"; }
+
+        /// <summary>The file as it was just before a save that converted an old-format file or removed another PC's layout.</summary>
+        public string BeforeBackupPath(DateTime at) { return path + ".before-" + at.ToString("yyyy-MM-dd-HHmmss", CultureInfo.InvariantCulture) + ".bak"; }
+
+        /// <summary>Keep the newest few files matching pattern in the config's folder (names sort by date).</summary>
+        void Prune(string pattern, int keep)
+        {
+            string dir = Path.GetDirectoryName(Path.GetFullPath(path));
+            foreach (var f in Directory.GetFiles(dir, pattern).OrderByDescending(x => x, StringComparer.Ordinal).Skip(keep))
+                try { File.Delete(f); } catch { }
+        }
+
+        /// <summary>After a good save: refresh this PC's last good copy and today's copy.</summary>
+        void BackUpMine(string text)
+        {
+            try
+            {
+                File.WriteAllText(BackupPath, text, new UTF8Encoding(false));
+                File.WriteAllText(DailyBackupPath(DateTime.Now), text, new UTF8Encoding(false));
+                Prune(Path.GetFileName(path) + "." + SafeMachine + ".????-??-??.bak", DailyBackupsKept);
+            }
+            catch (Exception e) { Log.Error("backing up config", e); }
         }
 
         /// <summary>Where a save is written before it replaces config.json. One per PC: both PCs saving into the same
@@ -448,6 +486,7 @@ namespace TaskbarWidgets
 
             var me = Child(machines, Machine);
             active = me.ContainsKey("profile") ? me["profile"] as string : null;
+            foundMine = active != null && profiles.ContainsKey(active);
             if (active == null || !profiles.ContainsKey(active))
             {
                 // a PC this file hasn't seen: it gets a profile of its own, starting as a copy of what there was
@@ -677,13 +716,13 @@ namespace TaskbarWidgets
                 }
                 // gone from the file and not something we just made: another PC deleted it
                 foreach (string k in mine.Keys.ToList())
-                    if (k != active && !theirProfiles.ContainsKey(k) && !created.Contains(k) && !renamed.ContainsValue(k)) mine.Remove(k);
+                    if (k != active && !theirProfiles.ContainsKey(k) && !created.Contains(k) && !renamed.ContainsValue(k)) { mine.Remove(k); mergeDropped = true; }
             }
             var theirMachines = disk.ContainsKey("machines") ? Dict(disk["machines"]) : null;
             if (theirMachines != null)
             {
                 var mine = MachinesDict;
-                foreach (string k in mine.Keys.ToList()) if (k != Machine && !theirMachines.ContainsKey(k)) mine.Remove(k);
+                foreach (string k in mine.Keys.ToList()) if (k != Machine && !theirMachines.ContainsKey(k)) { mine.Remove(k); mergeDropped = true; }
                 foreach (var kv in theirMachines)
                 {
                     var entry = Dict(kv.Value);
@@ -791,6 +830,7 @@ namespace TaskbarWidgets
                     var savedLayout = new Dictionary<string, string>();
                     List<KeyValuePair<string, string>> savedRenames;
                     string[] savedDeleted, savedCreated;
+                    bool risky, backUpMine;
                     lock (sync)
                     {
                         if (busy && unreadAtStart) return;   // busy again: no backup was made of it, so don't write over it
@@ -801,16 +841,32 @@ namespace TaskbarWidgets
                             if (!toldReadable && ReadableAgain != null) { toldReadable = true; try { ReadableAgain(); } catch (Exception e) { Log.Error("config readable again", e); } }
                             return;
                         }
+                        mergeDropped = false;
                         if (disk != null) MergeFrom(disk);
+                        // an old build's file (a single "layout"), or another PC's layout about to go: keep the file as it is now
+                        risky = disk != null && (disk.ContainsKey("layout") || mergeDropped);
+                        backUpMine = foundMine;
                         text = J.Write(data);
                         // what this file will hold; it becomes "what's on disk" only once the file is really written
                         savedProfile = SnapshotInto(savedSettings, savedLayout);
                         savedRenames = renamed.ToList(); savedDeleted = deleted.ToArray(); savedCreated = created.ToArray();
                         inFlightCreated = new HashSet<string>(savedCreated);
                     }
+                    if (risky)
+                    {
+                        try
+                        {
+                            string before = BeforeBackupPath(DateTime.Now);
+                            File.Copy(path, before, true);
+                            Prune(Path.GetFileName(path) + ".before-*.bak", BeforeBackupsKept);
+                            Log.Write("config: kept a copy as " + Path.GetFileName(before) + " before saving (it was an old-format file, or another PC's layout was gone from it)");
+                        }
+                        catch (Exception e) { Log.Error("backing up config before a save", e); }
+                    }
                     string tmp = TmpPath;
                     File.WriteAllText(tmp, text, new UTF8Encoding(false));
                     ReplaceWithRetry(tmp, path);
+                    if (backUpMine) BackUpMine(text);
                     lock (sync)
                     {
                         baseline.Clear(); foreach (var kv in savedSettings) baseline[kv.Key] = kv.Value;

@@ -15,6 +15,7 @@ From the review on 16 December 2026. Status: **confirmed** = code path traced;
 | 6 | The automatic location lookup (ip-api.com) uses plain http. | Always; the lookup is visible on the network. | Confirmed | Its https needs a paid plan; could switch provider. |
 | 7 | Widgets hidden because an app is missing or a fetch failed don't say why. | When something is missing. | Confirmed | Small, but needs wording decisions. |
 | 8 | During a live followed college game, the whole board (up to 300 games) is fetched every 15 s. | College football Saturdays. | Confirmed | Fetch only that game's summary. About 1 h. |
+| 9 | An older build (from before profiles) on another PC writes the old one-layout format into the shared config.json, removing every PC's profile. OneDrive can also hand one PC an out-of-date copy. The next PC to start then makes itself a fresh, empty layout. | Two PCs on different builds, or one PC syncing after a long time offline. | Confirmed (happened 17 Dec 2026) | Rule: both PCs run the same build. Since then each PC keeps its own last good copy (`config.json.<PC>.bak` plus one per day for 3 days), and a copy is kept before converting an old file or dropping another PC's layout (`config.json.before-*.bak`). Putting a lost layout back is still by hand; it could be automatic. |
 
 ## Not tested yet
 

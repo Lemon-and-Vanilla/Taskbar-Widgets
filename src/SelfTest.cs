@@ -3910,6 +3910,89 @@ namespace TaskbarWidgets
                 Check(!v.UseProfile("nope") && !v.DeleteProfile("Office") && v.NewProfile(" ") == null && cfg.Profile == "Office", "odd requests are refused");
             }
             finally { SettingsView.AskText = oldAsk; SettingsView.StartupIsOn = oldIsOn; }
+
+            TestConfigBackups();
+        }
+
+        /// <summary>Replays a real mix-up: an old build on one PC wrote the old format over the shared file, wiping the
+        /// other PC's profile. The other PC's own backup must still hold its layout afterwards.</summary>
+        static void TestConfigBackups()
+        {
+            Group("config backups");
+            string tmp = Path.Combine(Path.GetTempPath(), "tbw-selftest-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tmp);
+            try
+            {
+                string f = Path.Combine(tmp, "config.json");
+                Func<string[]> files = () => Directory.GetFiles(tmp).Select(Path.GetFileName).Where(n => !n.EndsWith(".tmp")).OrderBy(n => n, StringComparer.Ordinal).ToArray();
+                Func<string, int> count = pat => Directory.GetFiles(tmp, pat).Length;
+
+                var first = new Config(f, "DESK");
+                first.Set("layout", "section:a", "x", 50);
+                first.Save();
+                Check(!File.Exists(first.BackupPath), "the very first run (no profile of its own in the file yet) makes no backup of its own");
+                var d = new Config(f, "DESK");
+                d.Set("settings", "canvas", "feed", "desk-secret");
+                d.Set("layout", "section:b", "x", 700);
+                d.Save();
+                object bak = File.Exists(d.BackupPath) ? J.Parse(File.ReadAllText(d.BackupPath)) : null;
+                Check(bak != null && J.Num(bak, "profiles", "DESK", "layout", "section:a", "x") == 50 && J.Num(bak, "profiles", "DESK", "layout", "section:b", "x") == 700
+                    && J.Str(bak, "machines", "DESK", "settings", "canvas", "feed") == "desk-secret", "a normal save keeps this PC's last good copy, layout and Canvas link included");
+                Check(File.Exists(d.DailyBackupPath(DateTime.Now)) && Path.GetFileName(d.BackupPath) == "config.json.DESK.bak", "…and a copy for today");
+                Check(files().All(n => n == "config.json" || n.StartsWith("config.json.")), "every backup is named config.json.* (never sent to GitHub) (" + string.Join(", ", files()) + ")");
+
+                // the other PC's old build writes its own, old-format file over the shared one
+                File.WriteAllText(f, "{\"layout\": {\"section:a\": {\"x\": 5}, \"a.one\": {\"enabled\": false}}, \"settings\": {\"weather\": {\"place\": \"Old\"}}}");
+                var l = new Config(f, "LAP");
+                l.Save();
+                Check(count("config.json.before-*.bak") == 1 && J.Num(J.Parse(File.ReadAllText(Directory.GetFiles(tmp, "config.json.before-*.bak")[0])), "layout", "section:a", "x") == 5,
+                    "saving over an old-format file keeps a copy of it first");
+                Check(!File.Exists(l.BackupPath), "…and that PC, which found no profile of its own, doesn't take its own backup");
+
+                var d2 = new Config(f, "DESK");
+                Check(d2.Migrated && d2.GetNum("layout", "section:b", "x") == null, "the desktop starts, finds its profile gone and makes a fresh one (the mix-up)");
+                d2.Set("layout", "section:a", "x", 1);
+                d2.Save(); d2.Save();
+                bak = J.Parse(File.ReadAllText(d2.BackupPath));
+                Check(J.Num(bak, "profiles", "DESK", "layout", "section:b", "x") == 700 && J.Str(bak, "machines", "DESK", "settings", "canvas", "feed") == "desk-secret",
+                    "…but its backup still holds the old layout and Canvas link: saves in that run never replace it");
+
+                // a profile deleted on the other PC: the save that drops it keeps a copy first
+                var d3 = new Config(f, "DESK");
+                var l3 = new Config(f, "LAP");
+                string spare = l3.NewProfile("Spare");
+                l3.Save();
+                d3.Set("layout", "section:a", "x", 2); d3.Save();
+                l3.DeleteProfile(spare); l3.Save();
+                int beforeCount = count("config.json.before-*.bak");
+                System.Threading.Thread.Sleep(1100);   // a different second, so a new name
+                d3.Set("layout", "section:a", "x", 3); d3.Save();
+                Check(count("config.json.before-*.bak") == beforeCount + 1 && !new Config(f, "X") { ReadOnly = true }.Profiles.Contains("Spare"),
+                    "a save that removes another PC's profile keeps a copy first (the delete still happens)");
+
+                for (int k = 1; k <= 6; k++)
+                {
+                    File.WriteAllText(d3.DailyBackupPath(new DateTime(2020, 1, k)), "{}");
+                    File.WriteAllText(Path.Combine(tmp, "config.json.before-2020-01-0" + k + "-000000.bak"), "{}");
+                }
+                d3.Set("layout", "section:a", "x", 4); d3.Save();
+                Check(count("config.json.DESK.????-??-??.bak") == Config.DailyBackupsKept && File.Exists(d3.DailyBackupPath(DateTime.Now)),
+                    "only the last " + Config.DailyBackupsKept + " days' copies are kept, today's among them (" + count("config.json.DESK.????-??-??.bak") + ")");
+                File.WriteAllText(f, "{\"layout\": {}}");
+                new Config(f, "DESK").Save();
+                Check(count("config.json.before-*.bak") == Config.BeforeBackupsKept && Directory.GetFiles(tmp, "config.json.before-*.bak").Any(n => !n.Contains("2020")),
+                    "only the last " + Config.BeforeBackupsKept + " before-copies are kept, the newest among them");
+
+                string tmp2 = Path.Combine(tmp, "ro");
+                Directory.CreateDirectory(tmp2);
+                string f2 = Path.Combine(tmp2, "config.json");
+                File.WriteAllText(f2, File.ReadAllText(f));
+                var ro = new Config(f2, "DESK") { ReadOnly = true };
+                ro.Save();
+                Check(Directory.GetFiles(tmp2).Length == 1, "read-only: no backups written");
+                NoThrow("no file at all: no backups, no crash", delegate { var n = new Config(null, "DESK"); n.Set("layout", "a", "x", 1); n.Save(); });
+            }
+            finally { try { Directory.Delete(tmp, true); } catch { } }
         }
 
         static void TestMoveItems()
