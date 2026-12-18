@@ -1400,9 +1400,8 @@ namespace TaskbarWidgets
             var mw = new QuietWindow { Owner = bar.Win, SizeToContent = SizeToContent.WidthAndHeight, Content = root };
             mw.Closed += delegate { if (menu == mw) { menu = null; CloseMenu(false); } };   // closed along with its taskbar
             menu = mw;
-            root.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-            Size size = root.DesiredSize;
             RECT mon = Native.MonitorRectAt(p);
+            Size size = Chrome.FitMenu(root, (mon.Bottom - mon.Top) / scale - 16);
             double x = bar.Edge == Edge.Right ? p.X / scale - size.Width : p.X / scale;
             double y = bar.TopDocked || bar.Vertical ? p.Y / scale : p.Y / scale - size.Height;
             x = Math.Max(mon.Left / scale, Math.Min(x, mon.Right / scale - size.Width));

@@ -835,6 +835,15 @@ namespace TaskbarWidgets
                 h.LastMenuRoot.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
                 if (h.LastMenuRoot.DesiredSize.Height < 100) throw new Exception("menu came out empty");
             });
+            {
+                var rows = Enumerable.Range(0, 60).Select(i => MenuEntry.Item("Row " + i, delegate { })).ToList();
+                var tall = Chrome.Menu(rows, e => { });
+                var natural = Chrome.FitMenu(tall, 5000);
+                var fitted = Chrome.FitMenu(Chrome.Menu(rows, e => { }), 500);
+                Check(natural.Height > 1200 && fitted.Height <= 500 && fitted.Height > 300, "a menu taller than the screen is cut to fit and scrolls (" + natural.Height.ToString("0") + " -> " + fitted.Height.ToString("0") + ")");
+                var shortMenu = Chrome.Menu(rows.Take(3).ToList(), e => { });
+                Check(Math.Abs(Chrome.FitMenu(shortMenu, 500).Height - Chrome.FitMenu(Chrome.Menu(rows.Take(3).ToList(), e => { }), 5000).Height) < 0.5, "a short menu is left as it is");
+            }
             Check(h.PickMenuByLabel("Item b.one") && !h.IsItemEnabled(b1) && !h.MenuOpen, "ticking an item in the menu hides it and closes the menu");
             h.ShowMenu(a1);
             Check(h.PickMenuByLabel("Item b.one") && h.IsItemEnabled(b1), "ticking it again shows it");
