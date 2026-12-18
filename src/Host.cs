@@ -163,7 +163,7 @@ namespace TaskbarWidgets
             if (name == Config.Profile) return true;
             if (!Config.SwitchProfile(name)) return false;
             Log.Write("profile: now using \"" + name + "\"");
-            Config.Save();
+            Config.SaveSoon();   // not on the UI thread: a held file would freeze the bar (the save at quit is direct)
             ReloadLayout();
             return true;
         }
@@ -214,7 +214,7 @@ namespace TaskbarWidgets
             sec.Widgets.Remove(w);
             sec.Widgets.Insert(j, w);
             for (int i = 0; i < sec.Widgets.Count; i++) Config.Set("layout", sec.Widgets[i].Id, "pos", i);
-            Config.Save();
+            Config.SaveSoon();   // not on the UI thread: a held file would freeze the bar (the save at quit is direct)
             Relayout();
             // some items draw differently when they come first (spacing): redraw them all in their new places
             foreach (var x in sec.Widgets.ToList()) { var item = x; Try(item.Id + ".Refresh", item.Refresh); }
@@ -554,7 +554,7 @@ namespace TaskbarWidgets
             else { s.X = null; s.Auto = false; }
             Log.Write("moved " + s.Plugin + " to the " + BarName(b));
             Relayout();
-            Config.Save();
+            Config.SaveSoon();   // not on the UI thread: a held file would freeze the bar (the save at quit is direct)
         }
 
         /// <summary>A section dragged and let go over another monitor's taskbar moves there.
@@ -940,7 +940,7 @@ namespace TaskbarWidgets
             }
             Log.Write((on ? "showing" : "hiding") + " item: " + w.Title);
             Config.Set("layout", w.Id, "enabled", on);
-            Config.Save();
+            Config.SaveSoon();   // not on the UI thread: a held file would freeze the bar (the save at quit is direct)
             if (on) Interlocked.Exchange(ref wstate[w].LastTicks, 0);
             if (!on && panelWidget == w) ClosePanel(true);
             // turned off: it's no longer on screen, so its animations and live readers stop (turned on: they go again)
@@ -955,7 +955,7 @@ namespace TaskbarWidgets
         public void ResetLayout()
         {
             foreach (var s in Sections) { s.X = null; s.Auto = false; s.Monitor = null; }
-            Config.Save();
+            Config.SaveSoon();   // not on the UI thread: a held file would freeze the bar (the save at quit is direct)
             Relayout();
         }
 
