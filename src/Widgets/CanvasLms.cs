@@ -247,6 +247,13 @@ namespace TaskbarWidgets.Widgets
             };
         }
 
+        /// <summary>Items still to do. A calendar feed can't say what's been handed in, so one whose due time has just
+        /// passed is dropped at once (the next fetch would drop it anyway) instead of showing as "late" for a while.</summary>
+        public static List<CanvasItem> OpenItems(CanvasState s, DateTime now)
+        {
+            return s.Items.Where(i => Bucket(i, now) != DueBucket.Done && !(s.FeedMode && i.Due != null && i.Due.Value < now)).ToList();
+        }
+
         public static DueBucket Bucket(CanvasItem c, DateTime now)
         {
             if (c.IsDone) return DueBucket.Done;
@@ -448,8 +455,12 @@ namespace TaskbarWidgets.Widgets
                 catch (WebException e)
                 {
                     var r = e.Response as HttpWebResponse;
-                    if (r != null && (r.StatusCode == HttpStatusCode.Unauthorized)) throw new AuthException();
-                    throw new WebException("Canvas: " + (r != null ? (int)r.StatusCode + " " + r.StatusDescription : e.Status.ToString()));   // no URL / token in the message
+                    if (r == null && e.Message.StartsWith("Canvas")) throw;   // one of ours (a redirect): keep its words
+                    HttpStatusCode? code = r != null ? r.StatusCode : (HttpStatusCode?)null;
+                    string desc = r != null ? r.StatusDescription : null;
+                    if (r != null) r.Close();   // an unclosed error reply holds one of the two connections to this host
+                    if (code == HttpStatusCode.Unauthorized) throw new AuthException();
+                    throw new WebException("Canvas: " + (code != null ? (int)code.Value + " " + desc : e.Status.ToString()));   // no URL / token in the message
                 }
             }
             return all;
@@ -533,10 +544,12 @@ namespace TaskbarWidgets.Widgets
                         using (var stream = resp.GetResponseStream())
                         using (var reader = new StreamReader(stream, Encoding.UTF8))
                         {
-                            var buf = new char[5 * 1024 * 1024];
-                            int total = 0, n;
-                            while (total < buf.Length && (n = reader.Read(buf, total, buf.Length - total)) > 0) total += n;
-                            string text = new string(buf, 0, total);
+                            // up to 5 million characters, read in small pieces (not one 10 MB block every fetch)
+                            var sb = new StringBuilder();
+                            var piece = new char[64 * 1024];
+                            int n;
+                            while (sb.Length < 5 * 1024 * 1024 && (n = reader.Read(piece, 0, piece.Length)) > 0) sb.Append(piece, 0, n);
+                            string text = sb.ToString();
                             if (text.IndexOf("BEGIN:VCALENDAR", StringComparison.Ordinal) < 0) throw new WebException("Canvas: that link didn't return a calendar");
                             return text;
                         }
@@ -545,10 +558,12 @@ namespace TaskbarWidgets.Widgets
                 catch (WebException e)
                 {
                     var r = e.Response as HttpWebResponse;
-                    if (r != null && ((int)r.StatusCode == 400 || (int)r.StatusCode == 401 || (int)r.StatusCode == 403 || (int)r.StatusCode == 404 || (int)r.StatusCode == 410))
-                        throw new FeedRefusedException();
+                    int code = r != null ? (int)r.StatusCode : 0;
+                    string desc = r != null ? r.StatusDescription : null;
+                    if (r != null) r.Close();   // an unclosed error reply holds one of the two connections to this host
+                    if (code == 400 || code == 401 || code == 403 || code == 404 || code == 410) throw new FeedRefusedException();
                     if (r == null && e.Message.StartsWith("Canvas:")) throw;
-                    throw new WebException("Canvas: " + (r != null ? (int)r.StatusCode + " " + r.StatusDescription : e.Status.ToString()));
+                    throw new WebException("Canvas: " + (code != 0 ? code + " " + desc : e.Status.ToString()));
                 }
             }
             throw new WebException("Canvas: too many redirects");
@@ -744,7 +759,9 @@ namespace TaskbarWidgets.Widgets
             if (!src.Configured) { r.Line1 = "Set up Canvas"; r.Line2 = "CLICK TO CONNECT"; r.Color = Theme.Dim; return r; }
             if (s == null) { r.Line1 = "Canvas"; r.Line2 = "LOADING…"; r.Color = Theme.Dim; return r; }
             if (s.AuthFailed) { r.Line1 = "Reconnect Canvas"; r.Line2 = s.FeedMode ? "CALENDAR LINK REFUSED" : "ACCESS TOKEN REFUSED"; r.Color = Theme.Warn; return r; }
-            var open = s.Items.Where(i => CanvasLogic.Bucket(i, now) != DueBucket.Done).ToList();
+            // nothing was ever read (no network yet): say so, rather than "all caught up"
+            if (s.Error != null && s.Items.Count == 0) { r.Line1 = "Canvas"; r.Line2 = "CAN'T REACH CANVAS"; r.Color = Theme.Dim; return r; }
+            var open = CanvasLogic.OpenItems(s, now);
             var overdue = open.Where(i => CanvasLogic.Bucket(i, now) == DueBucket.Overdue).ToList();
             var soon = open.Where(i => { var b = CanvasLogic.Bucket(i, now); return b == DueBucket.Today || b == DueBucket.Week; }).ToList();
             r.Overdue = overdue.Count;
@@ -843,12 +860,12 @@ namespace TaskbarWidgets.Widgets
             if (s.Error != null) { var e = Lumen.Text(s.Error, s.AuthFailed ? Lumen.Warning : Lumen.Muted, 8.5); e.TextWrapping = TextWrapping.Wrap; e.Margin = new Thickness(0, 6, 0, 0); p.Add(e); }
             if (s.AuthFailed) return;
 
-            var open = s.Items.Where(i => CanvasLogic.Bucket(i, now) != DueBucket.Done).ToList();
+            var open = CanvasLogic.OpenItems(s, now);
             Section(p, "OVERDUE", Lumen.Danger, open.Where(i => CanvasLogic.Bucket(i, now) == DueBucket.Overdue).OrderByDescending(i => i.Due).ToList(), now, 6);
             Section(p, "DUE TODAY", Lumen.Warning, open.Where(i => CanvasLogic.Bucket(i, now) == DueBucket.Today).ToList(), now, 8);
             Section(p, "NEXT 7 DAYS", Lumen.Blue, open.Where(i => CanvasLogic.Bucket(i, now) == DueBucket.Week).ToList(), now, 10);
             Section(p, "LATER", Lumen.Muted, open.Where(i => CanvasLogic.Bucket(i, now) == DueBucket.Later).ToList(), now, 5);
-            if (open.Count == 0) { p.Head("ASSIGNMENTS"); p.Line("Nothing due in the next three weeks.", Lumen.Muted, 9); }
+            if (open.Count == 0 && !(s.Error != null && s.Items.Count == 0)) { p.Head("ASSIGNMENTS"); p.Line("Nothing due in the next three weeks.", Lumen.Muted, 9); }
             if (s.FeedMode)
             {
                 var note = Lumen.Text("From your calendar feed: due dates only. Mark finished work with ✓ to hide it. "

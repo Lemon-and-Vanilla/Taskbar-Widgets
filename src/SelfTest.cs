@@ -1057,6 +1057,15 @@ namespace TaskbarWidgets
             Check(FindAll<TextBlock>(hc.LastPanelRoot).Any(t => t.Text.StartsWith("From your calendar feed")), "the pop-up says what the feed can't tell (submissions, grades)");
             var refused = CanvasDue.Summarize(src, new CanvasState { FeedMode = true, AuthFailed = true }, cv.Now());
             Check(refused.Line1 == "Reconnect Canvas" && refused.Line2 == "CALENDAR LINK REFUSED", "a link Canvas no longer accepts: asks to reconnect");
+            var unreachable = CanvasDue.Summarize(src, new CanvasState { FeedMode = true, Error = "Canvas: UnknownError" }, cv.Now());
+            Check(unreachable.Line1 == "Canvas" && unreachable.Line2 == "CAN'T REACH CANVAS" && unreachable.Count == 0, "no data yet and no network: says it can't reach Canvas, not 'All caught up'");
+            {
+                var missed = new CanvasState { FeedMode = true, Items = new List<CanvasItem> { new CanvasItem { Uid = "m1", Title = "Missed", Course = "X", Due = cv.Now().AddMinutes(-3) }, new CanvasItem { Uid = "m2", Title = "Coming", Course = "X", Due = cv.Now().AddHours(5) } } };
+                var sm = CanvasDue.Summarize(src, missed, cv.Now());
+                Check(sm.Overdue == 0 && sm.Count == 1 && sm.Line1 == "Coming", "calendar feed: a deadline that just passed is gone, not a red 'late' until the next fetch");
+                var tk = new CanvasState { Items = missed.Items };
+                Check(CanvasDue.Summarize(src, tk, cv.Now()).Overdue == 1, "…while with an access token (which knows what's handed in) it still counts as late");
+            }
             Check(!CanvasLogic.FeedGoneForGood(0) && !CanvasLogic.FeedGoneForGood(1) && CanvasLogic.FeedGoneForGood(2) && CanvasLogic.FeedGoneForGood(5),
                   "one refusal (often an outage page) is retried; only two in a row ask you to set Canvas up again");
             hc.ClosePanel(false);
