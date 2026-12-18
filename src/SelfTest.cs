@@ -1887,6 +1887,79 @@ namespace TaskbarWidgets
             NoThrow("clicking play / pause with nothing loaded does nothing", delegate { sent.Clear(); menu.Action(); });
             h.Shutdown();
 
+            Group("Spotify pop-up: playhead");
+            var t0 = new DateTime(2026, 12, 17, 12, 0, 0, DateTimeKind.Utc);
+            var song = new SpotifyState { Present = true, Playing = true, Title = "Song", Artist = "A", DurationSec = 206.5, PositionSec = 95.5, PositionAtUtc = t0, CanSeek = true };
+            Check(Math.Abs(song.PositionAt(t0.AddSeconds(4)) - 99.5) < 1e-9 && song.PositionAt(t0.AddSeconds(-30)) == 95.5 && song.PositionAt(t0.AddMinutes(10)) == 206.5,
+                "playing: moves on with the clock, never backwards, stops at the end");
+            var paused = SpotifyNowPlaying.WithPlaying(song, false, t0.AddSeconds(10));
+            Check(!paused.Playing && paused.PositionAt(t0.AddSeconds(60)) == 105.5 && paused.Title == "Song" && paused.DurationSec == 206.5 && paused.CanSeek,
+                "pausing keeps the song's length and freezes the playhead where it was");
+            var resumed = SpotifyNowPlaying.WithPlaying(paused, true, t0.AddSeconds(60));
+            Check(Math.Abs(resumed.PositionAt(t0.AddSeconds(62)) - 107.5) < 1e-9, "playing again: moves on from the frozen spot");
+            Check(new SpotifyState { Present = true, Playing = true, PositionSec = 50, PositionAtUtc = t0 }.PositionAt(t0.AddSeconds(5)) == 0
+                && new SpotifyState { DurationSec = 100, PositionSec = double.NaN }.PositionAt(t0) == 0 && new SpotifyState { DurationSec = 100, PositionSec = -5 }.PositionAt(t0) == 0,
+                "no length known, or a broken position: 0");
+            Check(SpotifyState.Clock(0) == "0:00" && SpotifyState.Clock(83.9) == "1:23" && SpotifyState.Clock(600) == "10:00" && SpotifyState.Clock(3723) == "1:02:03"
+                && SpotifyState.Clock(-4) == "0:00" && SpotifyState.Clock(double.NaN) == "0:00" && SpotifyState.Clock(double.PositiveInfinity) == "0:00", "times read 1:23, 10:00, 1:02:03");
+
+            var ph = new SpotifyNowPlaying();
+            var hp = NewHost(ph);
+            var seeks = new List<double>();
+            ph.SeekHook = v => seeks.Add(v);
+            ph.CommandHook = w => { };
+            Func<SpotifyState> live1 = () => { var c = song.Clone(); c.PositionAtUtc = DateTime.UtcNow; return c; };
+            ph.SetTestState(live1()); hp.UpdateNow(ph);
+            hp.TogglePanel(ph);
+            Func<FrameworkElement> row = () => FindAll<DockPanel>(hp.LastPanelRoot).FirstOrDefault(d => (d.Tag as string) == "playhead");
+            Func<string, string> txt = tag => FindAll<TextBlock>(hp.LastPanelRoot).Where(t => (t.Tag as string) == tag).Select(t => t.Text).FirstOrDefault();
+            var root1 = hp.LastPanelRoot;
+            Check(row() != null && row().Visibility == Visibility.Visible && txt("elapsed") == "1:35" && txt("length") == "3:26" && Math.Abs(ph.SeekSlider.Value - 95.5 / 206.5) < 0.01,
+                "the pop-up shows the playhead at 1:35 of 3:26 (" + txt("elapsed") + " of " + txt("length") + ")");
+            Check(ph.PlayheadTicking && ph.SeekSlider.FillColor == Lumen.SpotifyGreen && !ph.SeekSlider.WheelSteps, "it moves on by itself while the pop-up is open; Spotify green; no wheel jumps");
+            int controlsAt = -1, playheadAt = -1;
+            var phParent = row() == null ? null : row().Parent as Panel;
+            if (phParent != null)
+                for (int k = 0; k < phParent.Children.Count; k++)
+                {
+                    var kid = phParent.Children[k];
+                    if (FindAll<Grid>(kid).Any(g => (g.Tag as int?) == 1)) controlsAt = k;
+                    if (ReferenceEquals(kid, row())) playheadAt = k;
+                }
+            Check(playheadAt >= 0 && playheadAt < controlsAt, "the playhead sits above the play controls (" + playheadAt + ", " + controlsAt + ")");
+            for (int k = 0; k < 8; k++) Pump(100);
+            Check(txt("elapsed") == "1:36" || txt("elapsed") == "1:37", "about a second later it reads 1:36 (" + txt("elapsed") + ")");
+            var later = live1(); later.PositionSec = 140; ph.SetTestState(later); hp.UpdateNow(ph);
+            Check(ReferenceEquals(root1, hp.LastPanelRoot), "Spotify reporting a new position doesn't rebuild the pop-up (no flicker, a volume drag carries on)");
+            Pump(400);
+            Check(txt("elapsed") == "2:20", "…the playhead follows it (" + txt("elapsed") + ")");
+
+            ph.SeekSlider.Width = 300; ph.SeekSlider.Measure(new Size(300, 24)); ph.SeekSlider.Arrange(new Rect(0, 0, 300, 24));
+            ph.SeekSlider.TestPress(9 + 0.25 * (300 - 18));
+            Check(Math.Abs(ph.SeekSlider.Value - 0.25) < 0.01 && txt("elapsed") == SpotifyState.Clock(0.25 * 206.5) && seeks.Count == 0, "pressing a quarter of the way: the time follows, nothing sent yet");
+            ph.SeekSlider.TestPress(9 + 0.5 * (300 - 18));
+            Pump(400);
+            Check(Math.Abs(ph.SeekSlider.Value - 0.5) < 0.01, "while you drag, the moving song doesn't pull the playhead back");
+            ph.SeekSlider.TestRelease();
+            Check(seeks.Count == 1 && Math.Abs(seeks[0] - 0.5 * 206.5) < 0.5 && Math.Abs(ph.State.PositionAt(DateTime.UtcNow) - 103.25) < 1, "letting go: one jump, to the middle (" + string.Join(",", seeks.Select(v => v.ToString("0.0"))) + ")");
+            ph.SetTestState(live1()); hp.UpdateNow(ph);
+            Check(Math.Abs(ph.State.PositionAt(DateTime.UtcNow) - 103.25) < 1, "a reading from just before the jump doesn't throw the playhead back");
+            var noSeek = live1(); noSeek.CanSeek = false; ph.SetTestState(noSeek); hp.UpdateNow(ph);
+            hp.ClosePanel(false); hp.TogglePanel(ph);
+            Check(!ph.SeekSlider.IsHitTestVisible && row().Visibility == Visibility.Visible, "Spotify won't take jumps: the playhead shows but can't be dragged");
+            seeks.Clear(); ph.SeekTo(10);
+            Check(seeks.Count == 0, "…and no jump is sent");
+            var unknown = live1(); unknown.DurationSec = 0; ph.SetTestState(unknown); hp.UpdateNow(ph);
+            Pump(400);
+            Check(row() != null && row().Visibility == Visibility.Collapsed, "length not known: no playhead");
+            hp.ClosePanel(false);
+            Pump(400);
+            Check(!ph.PlayheadTicking, "closing the pop-up stops its clock");
+            var other = live1(); other.Title = "Other"; other.PositionSec = 3; ph.SetTestState(other); hp.UpdateNow(ph);
+            hp.TogglePanel(ph);
+            Check(txt("elapsed") == "0:03", "a new song starts its playhead from its own spot (" + txt("elapsed") + ")");
+            hp.Shutdown();
+
             Group("Windows' change notifications (your Spotify, read only)");
             var live = new SpotifyNowPlaying();
             var hl = NewHost(live);
@@ -3369,7 +3442,7 @@ namespace TaskbarWidgets
             h2.UpdateNow(sp2);
             sp2.ReadVolume();
             h2.TogglePanel(sp2);
-            var slider = FindAll<VolumeSlider>(h2.LastPanelRoot).FirstOrDefault();
+            var slider = FindAll<VolumeSlider>(h2.LastPanelRoot).FirstOrDefault(v => (v.Tag as string) != "seek");
             Check(slider != null && Math.Abs(slider.Value - 0.5) < 1e-6 && slider.IsEnabled, "the pop-up has a slider showing Spotify's volume (50%)");
             slider.SetUser(0.8);
             for (int i = 0; i < 100 && sets.Count == 0; i++) System.Threading.Thread.Sleep(10);
@@ -3381,7 +3454,7 @@ namespace TaskbarWidgets
             sp2.ReadVolume();
             var mute = FindAll<TextBlock>(h2.LastPanelRoot).First(x => x.Text == SonarWidget.Speaker || x.Text == SonarWidget.SpeakerOff);
             h2.ClosePanel(false); h2.TogglePanel(sp2);   // reopen: shows the current reading at once
-            slider = FindAll<VolumeSlider>(h2.LastPanelRoot).First();
+            slider = FindAll<VolumeSlider>(h2.LastPanelRoot).First(v => (v.Tag as string) != "seek");
             mute = FindAll<TextBlock>(h2.LastPanelRoot).First(x => x.Text == SonarWidget.Speaker || x.Text == SonarWidget.SpeakerOff);
             Check(Math.Abs(slider.Value - 0.2) < 1e-6 && mute.Text == SonarWidget.SpeakerOff, "reopened: shows the volume and mute set in the Windows mixer");
             sets.Clear();
@@ -3391,7 +3464,7 @@ namespace TaskbarWidgets
             vol = new AppVolumeReading { Found = false };
             sp2.ReadVolume();
             h2.ClosePanel(false); h2.TogglePanel(sp2);
-            slider = FindAll<VolumeSlider>(h2.LastPanelRoot).First();
+            slider = FindAll<VolumeSlider>(h2.LastPanelRoot).First(v => (v.Tag as string) != "seek");
             Check(!slider.IsEnabled && FindAll<TextBlock>(h2.LastPanelRoot).Any(x => x.Text.StartsWith("Spotify's volume can be set") && x.Visibility == Visibility.Visible),
                   "Spotify hasn't played yet: slider greyed out with a short note");
             sets.Clear();
@@ -4728,7 +4801,8 @@ namespace TaskbarWidgets
                     foreach (var w in h.Widgets) if (!(w is HandleWidget)) cfg.Set("layout", w.Id, "enabled", true);
                     foreach (var s in h.Sections) { s.X = null; }
                     WeatherSource.For(h).SetTestState(CannedWeather(true));
-                    if (spotify != null) spotify.SetTestState(new SpotifyState { Present = true, Playing = true, Title = "A Fairly Long Song Title (Remastered 2011)", Artist = "Some Artist feat. Another Artist" });
+                    if (spotify != null) spotify.SetTestState(new SpotifyState { Present = true, Playing = true, Title = "A Fairly Long Song Title (Remastered 2011)", Artist = "Some Artist feat. Another Artist",
+                        DurationSec = 206.5, PositionSec = 83, PositionAtUtc = DateTime.UtcNow, CanSeek = true });
                     foreach (var w in h.Widgets) w.Refresh();   // views only: no real fetch may replace the test data
                     h.Relayout();
                     Pump(700);

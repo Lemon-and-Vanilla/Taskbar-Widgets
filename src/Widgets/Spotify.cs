@@ -1,4 +1,4 @@
-// Spotify section: album art, song / artist, and a small visualizer.
+// Spotify section: album art, song / artist, and a small visualizer; the pop-up adds a playhead.
 // Everything comes from Windows' own media controls (the same source as the media card in the
 // volume flyout), so the song, art and play state are Spotify's real ones. Nothing is sent
 // anywhere. The section only shows while Spotify has a song loaded (playing or paused).
@@ -29,7 +29,34 @@ namespace TaskbarWidgets.Widgets
         public string Title = "", Artist = "", Album = "";
         public ImageSource Art;   // frozen, safe on any thread
 
+        // where in the song it is (from Windows' media controls). DurationSec 0 = not known: no playhead.
+        public double PositionSec, DurationSec, StartSec;
+        public DateTime PositionAtUtc;   // when PositionSec was true; while playing it moves on from there
+        public bool CanSeek;
+
         public string TrackKey { get { return Title + "\n" + Artist + "\n" + Album; } }
+
+        public SpotifyState Clone() { return (SpotifyState)MemberwiseClone(); }
+
+        /// <summary>Seconds into the song at this moment: moves on while playing, stands still while paused,
+        /// never before the start or past the end.</summary>
+        public double PositionAt(DateTime utcNow)
+        {
+            if (!(DurationSec > 0)) return 0;
+            double pos = PositionSec;
+            if (Playing && PositionAtUtc != DateTime.MinValue) pos += Math.Max(0, (utcNow - PositionAtUtc).TotalSeconds);
+            if (double.IsNaN(pos)) pos = 0;
+            return Math.Max(0, Math.Min(DurationSec, pos));
+        }
+
+        /// <summary>"1:23", or "1:02:03" past an hour.</summary>
+        public static string Clock(double seconds)
+        {
+            if (double.IsNaN(seconds) || double.IsInfinity(seconds) || seconds < 0) seconds = 0;
+            var t = TimeSpan.FromSeconds(Math.Floor(Math.Min(seconds, 359999)));
+            return t.Hours > 0 ? t.Hours + ":" + t.Minutes.ToString("00") + ":" + t.Seconds.ToString("00")
+                               : t.Minutes + ":" + t.Seconds.ToString("00");
+        }
     }
 
     public class SpotifyNowPlaying : Widget
@@ -47,6 +74,7 @@ namespace TaskbarWidgets.Widgets
         bool sessionsHooked;
         TypedEventHandler<GlobalSystemMediaTransportControlsSession, PlaybackInfoChangedEventArgs> onPlayback;
         TypedEventHandler<GlobalSystemMediaTransportControlsSession, MediaPropertiesChangedEventArgs> onProperties;
+        TypedEventHandler<GlobalSystemMediaTransportControlsSession, TimelinePropertiesChangedEventArgs> onTimeline;
         TypedEventHandler<GlobalSystemMediaTransportControlsSessionManager, SessionsChangedEventArgs> onSessions;
         long lastNotifyTicks;   // when Windows last told us something changed (for the verbose timing log)
         volatile bool notificationsActive;
@@ -59,6 +87,12 @@ namespace TaskbarWidgets.Widgets
         DateTime optimisticUntilUtc;
         /// <summary>How long to keep showing the clicked state while Spotify catches up.</summary>
         public static double OptimisticSeconds = 2.5;
+
+        // ---- a jump from the playhead: shown at once, kept while Spotify catches up ----
+        double? seekTarget;
+        string seekTrack;
+        DateTime seekAtUtc, seekUntilUtc;
+        public static double SeekGraceSeconds = 2;
 
         volatile SpotifyState state = new SpotifyState();
         public SpotifyState State { get { return state; } }
@@ -160,9 +194,23 @@ namespace TaskbarWidgets.Widgets
             catch (Exception e) { Log.Error("spotify: reading volume", e); }
         }
 
-        static SpotifyState WithPlaying(SpotifyState s, bool playing)
+        /// <summary>The same song, playing or paused. The playhead stops (or starts again) where it is now.</summary>
+        public static SpotifyState WithPlaying(SpotifyState s, bool playing, DateTime utcNow)
         {
-            return new SpotifyState { Present = s.Present, Playing = playing, Title = s.Title, Artist = s.Artist, Album = s.Album, Art = s.Art };
+            var c = s.Clone();
+            if (c.Playing != playing && c.DurationSec > 0) { c.PositionSec = s.PositionAt(utcNow); c.PositionAtUtc = utcNow; }
+            c.Playing = playing;
+            return c;
+        }
+
+        static SpotifyState WithPlaying(SpotifyState s, bool playing) { return WithPlaying(s, playing, DateTime.UtcNow); }
+
+        /// <summary>The same song with the playhead at this point from this moment.</summary>
+        static SpotifyState WithPosition(SpotifyState s, double seconds, DateTime utcNow)
+        {
+            var c = s.Clone();
+            c.PositionSec = seconds; c.PositionAtUtc = utcNow;
+            return c;
         }
 
         void Publish(SpotifyState next)
@@ -177,6 +225,16 @@ namespace TaskbarWidgets.Widgets
                         optimisticPlaying = null;                       // confirmed
                     else
                         next = WithPlaying(next, optimisticPlaying.Value);   // Spotify hasn't caught up yet
+                }
+                if (seekTarget != null)
+                {
+                    if (DateTime.UtcNow > seekUntilUtc || !next.Present || next.TrackKey != seekTrack) seekTarget = null;
+                    else
+                    {
+                        // where the jump has got to by now (a reading taken just before the jump still has the old spot)
+                        double moved = next.Playing ? Math.Max(0, (DateTime.UtcNow - seekAtUtc).TotalSeconds) : 0;
+                        next = WithPosition(next, seekTarget.Value + moved, DateTime.UtcNow);
+                    }
                 }
                 // still under the lock: a click (FlipNow) between the check above and this write would be undone
                 SpotifyState old = state;
@@ -230,9 +288,36 @@ namespace TaskbarWidgets.Widgets
                 Present = true, Playing = playing, Title = title,
                 Artist = (props.Artist ?? "").Trim(), Album = (props.AlbumTitle ?? "").Trim()
             };
+            ReadTimeline(s, next);
             LoadArt(next, props);
             next.Art = art;
             return next;
+        }
+
+        /// <summary>Where in the song Spotify is. Left at "not known" (no playhead) if Windows can't say.</summary>
+        static void ReadTimeline(GlobalSystemMediaTransportControlsSession s, SpotifyState next)
+        {
+            try
+            {
+                var tl = s.GetTimelineProperties();
+                if (tl == null) return;
+                double start = tl.StartTime.TotalSeconds, end = tl.EndTime.TotalSeconds;
+                if (!(end - start > 0)) return;
+                next.StartSec = start;
+                next.DurationSec = end - start;
+                next.PositionSec = Math.Max(0, Math.Min(end - start, tl.Position.TotalSeconds - start));
+                DateTime at = tl.LastUpdatedTime.UtcDateTime;
+                DateTime now = DateTime.UtcNow;
+                // a missing or odd time stamp: take the reading as of now
+                next.PositionAtUtc = at.Year < 2000 || at > now.AddSeconds(5) || at < now.AddHours(-12) ? now : at;
+                try { var info = s.GetPlaybackInfo(); next.CanSeek = info != null && info.Controls != null && info.Controls.IsPlaybackPositionEnabled; }
+                catch { next.CanSeek = false; }
+            }
+            catch (Exception e)
+            {
+                next.DurationSec = 0;
+                Log.Error("spotify: reading the song position", e);
+            }
         }
 
         // ---- notifications ------------------------------------------------------------------
@@ -271,8 +356,11 @@ namespace TaskbarWidgets.Widgets
                 {
                     if (onPlayback == null) onPlayback = delegate { Notified(); };
                     if (onProperties == null) onProperties = delegate { Notified(); };
+                    // Spotify reports the position every few seconds: only worth a read while the pop-up shows it
+                    if (onTimeline == null) onTimeline = delegate { if (Host != null && Host.PanelWidget == this) Notified(); };
                     s.PlaybackInfoChanged += onPlayback;
                     s.MediaPropertiesChanged += onProperties;
+                    s.TimelinePropertiesChanged += onTimeline;
                     notifySession = s;
                 }
                 catch (Exception e)
@@ -291,6 +379,7 @@ namespace TaskbarWidgets.Widgets
             if (old == null) return;
             try { old.PlaybackInfoChanged -= onPlayback; } catch { }
             try { old.MediaPropertiesChanged -= onProperties; } catch { }
+            try { old.TimelinePropertiesChanged -= onTimeline; } catch { }
         }
 
         void Unhook()
@@ -378,6 +467,7 @@ namespace TaskbarWidgets.Widgets
 
         /// <summary>Test hooks: replace what the buttons do (so tests never control the real Spotify).</summary>
         public Action<int> CommandHook;
+        public Action<double> SeekHook;   // seconds into the song
         public Action OpenSpotifyHook;
 
         /// <summary>UI thread: show the clicked play/pause state at once, before Spotify confirms it.</summary>
@@ -415,6 +505,103 @@ namespace TaskbarWidgets.Widgets
                 else if (which == 1) Wait(s.TryTogglePlayPauseAsync(), 3000);
                 else Wait(s.TrySkipNextAsync(), 3000);
             }, delegate { Host.RefreshNow(Plugin); });
+        }
+
+        /// <summary>UI thread: jump to this point in the song. Shown at once; Spotify is told in the background.</summary>
+        public void SeekTo(double seconds)
+        {
+            var cur = state;
+            if (!cur.Present || !(cur.DurationSec > 0) || !cur.CanSeek) return;
+            seconds = Math.Max(0, Math.Min(cur.DurationSec, double.IsNaN(seconds) ? 0 : seconds));
+            DateTime now = DateTime.UtcNow;
+            lock (optLock)
+            {
+                seekTarget = seconds; seekTrack = cur.TrackKey; seekAtUtc = now;
+                seekUntilUtc = now.AddSeconds(SeekGraceSeconds);
+                state = WithPosition(state, seconds, now);
+            }
+            UpdatePlayhead(now);
+            if (SeekHook != null) { SeekHook(seconds); return; }
+            var s = session;
+            if (s == null || Host == null) return;
+            long ticks = (long)((cur.StartSec + seconds) * TimeSpan.TicksPerSecond);
+            Host.RunInBackground("spotify: jumping in the song", delegate { Wait(s.TryChangePlaybackPositionAsync(ticks), 3000); },
+                delegate { Host.RefreshNow(Plugin); });
+        }
+
+        // ---- the pop-up's playhead (UI thread) ----
+        VolumeSlider seekSlider;
+        TextBlock elapsedText, lengthText;
+        FrameworkElement playheadRow;
+        System.Windows.Threading.DispatcherTimer playheadTimer;
+        public const double PlayheadTickSeconds = 0.25;
+
+        /// <summary>Test hooks.</summary>
+        public VolumeSlider SeekSlider { get { return seekSlider; } }
+        public bool PlayheadTicking { get { return playheadTimer != null && playheadTimer.IsEnabled; } }
+
+        FrameworkElement BuildPlayhead(SpotifyState s)
+        {
+            var row = new DockPanel { Margin = new Thickness(0, 12, 0, 0), Tag = "playhead" };
+            elapsedText = Lumen.Text("0:00", Lumen.Muted, 8);
+            elapsedText.Width = 38; elapsedText.TextAlignment = TextAlignment.Right; elapsedText.VerticalAlignment = VerticalAlignment.Center;
+            elapsedText.Tag = "elapsed";
+            DockPanel.SetDock(elapsedText, Dock.Left);
+            row.Children.Add(elapsedText);
+            lengthText = Lumen.Text("0:00", Lumen.Muted, 8);
+            lengthText.Width = 38; lengthText.VerticalAlignment = VerticalAlignment.Center;
+            lengthText.Tag = "length";
+            DockPanel.SetDock(lengthText, Dock.Right);
+            row.Children.Add(lengthText);
+            var slider = new VolumeSlider { Margin = new Thickness(4, 0, 4, 0), FillColor = Lumen.SpotifyGreen, WheelSteps = false, Tag = "seek" };
+            if (!s.CanSeek) { slider.IsHitTestVisible = false; slider.Cursor = null; }
+            else slider.ToolTip = "Click or drag to jump";
+            slider.ValueChanged += delegate(double v)
+            {
+                var cur = state;
+                if (cur.DurationSec > 0) elapsedText.Text = SpotifyState.Clock(v * cur.DurationSec);   // follows your drag
+            };
+            slider.DragEnded += delegate(double v) { SeekTo(v * state.DurationSec); };
+            row.Children.Add(slider);
+            seekSlider = slider;
+            playheadRow = row;
+            UpdatePlayhead(DateTime.UtcNow);
+            return row;
+        }
+
+        /// <summary>Moves the playhead and its times to where the song is now (not while you drag it).</summary>
+        public void UpdatePlayhead(DateTime utcNow)
+        {
+            if (playheadRow == null) return;
+            var s = state;
+            bool show = s.Present && s.DurationSec > 0;
+            playheadRow.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+            if (!show) return;
+            lengthText.Text = SpotifyState.Clock(s.DurationSec);
+            if (seekSlider.IsDragging) return;
+            double pos = s.PositionAt(utcNow);
+            seekSlider.Value = pos / s.DurationSec;
+            elapsedText.Text = SpotifyState.Clock(pos);
+        }
+
+        void StartPlayheadTimer()
+        {
+            StopPlayheadTimer();
+            var mine = seekSlider;
+            var t = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(PlayheadTickSeconds) };
+            t.Tick += delegate
+            {
+                // the pop-up closed or was rebuilt: this timer's playhead is gone
+                if (Host == null || Host.PanelWidget != this || !ReferenceEquals(seekSlider, mine)) { t.Stop(); if (ReferenceEquals(playheadTimer, t)) playheadTimer = null; return; }
+                UpdatePlayhead(DateTime.UtcNow);
+            };
+            playheadTimer = t;
+            t.Start();
+        }
+
+        void StopPlayheadTimer()
+        {
+            if (playheadTimer != null) { playheadTimer.Stop(); playheadTimer = null; }
         }
 
         // ---- taskbar view (UI thread) ----------------------------------------------------------
@@ -667,6 +854,8 @@ namespace TaskbarWidgets.Widgets
             info.Children.Add(status);
             top.Children.Add(info);
             p.Add(top);
+            p.Add(BuildPlayhead(s));
+            StartPlayheadTimer();
 
             var controls = new DockPanel { Margin = new Thickness(0, 12, 0, 0), LastChildFill = false };
             var logo = SpotifyLogo(26);
@@ -807,6 +996,10 @@ namespace TaskbarWidgets.Widgets
 
         /// <summary>Raised whenever you change it (not when set from code).</summary>
         public event Action<double> ValueChanged;
+        /// <summary>Raised once when you let go after a click or a drag, with where it ended.</summary>
+        public event Action<double> DragEnded;
+        /// <summary>Mouse-wheel steps of 5% (on unless turned off).</summary>
+        public bool WheelSteps = true;
         public bool IsDragging { get { return dragging; } }
 
         /// <summary>Colour of the filled part (Lumen's accent unless set).</summary>
@@ -832,11 +1025,17 @@ namespace TaskbarWidgets.Widgets
                 SetFromUser(e.GetPosition(this).X);
             };
             MouseMove += delegate(object s, MouseEventArgs e) { if (dragging) SetFromUser(e.GetPosition(this).X); };
-            MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e) { if (dragging) { e.Handled = true; ReleaseMouseCapture(); } };
+            MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e)
+            {
+                if (!dragging) return;
+                e.Handled = true;
+                ReleaseMouseCapture();
+                EndDrag();
+            };
             LostMouseCapture += delegate { dragging = false; };
             MouseWheel += delegate(object s, MouseWheelEventArgs e)
             {
-                if (!IsEnabled) return;
+                if (!IsEnabled || !WheelSteps) return;
                 e.Handled = true;
                 SetUser(Value + (e.Delta > 0 ? 0.05 : -0.05));
             };
@@ -859,6 +1058,17 @@ namespace TaskbarWidgets.Widgets
         }
 
         void SetFromUser(double x) { SetUser(ValueAt(x, ActualWidth)); }
+
+        void EndDrag()
+        {
+            dragging = false;
+            var h = DragEnded;
+            if (h != null) h(value);
+        }
+
+        /// <summary>Test hooks: a press and a release as the mouse would make them (x pixels from the left).</summary>
+        public void TestPress(double x) { dragging = true; SetFromUser(x); }
+        public void TestRelease() { if (dragging) EndDrag(); }
 
         /// <summary>Change it as if you had (also used by the self-test).</summary>
         public void SetUser(double v)
