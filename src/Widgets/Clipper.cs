@@ -1,7 +1,9 @@
 // Clipper (the user's own instant replay app): is it running, and is it recording right now?
 // Clipper's tray program keeps its status in the title of a hidden window ("ClipperAgent"), tab separated:
 //     light (0 idle, 1 good, 2 warning, 3 bad) | word | detail | problem
-// Its own library window reads the same title. Nothing is sent to Clipper, so this can't disturb a recording.
+// Its own library window reads the same title. Reading sends nothing to Clipper, so it can't disturb a recording.
+// The pop-up's buttons send Clipper only what it already answers: its save hotkey's message, "show your menu" and
+// "close" (the same as running it again or with --quit), and start its library.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -215,10 +217,31 @@ namespace TaskbarWidgets.Widgets
 
         public string Library { get { var s = state; return s == null ? null : s.LibraryExe; } }
 
-        public static void Open(string path)
+        public static void Open(string path, string arguments = "")
         {
-            try { if (path != null) Process.Start(new ProcessStartInfo { FileName = path, UseShellExecute = true, WorkingDirectory = File.Exists(path) ? System.IO.Path.GetDirectoryName(path) : "" }); }
+            if (OpenHook != null) { OpenHook(path, arguments); return; }
+            try { if (path != null) Process.Start(new ProcessStartInfo { FileName = path, Arguments = arguments, UseShellExecute = true, WorkingDirectory = File.Exists(path) ? System.IO.Path.GetDirectoryName(path) : "" }); }
             catch (Exception e) { Log.Error("clipper: opening " + path, e); }
+        }
+
+        // the messages Clipper's window answers (src/agent/main.cpp in Clipper)
+        public const int SaveClip = 0x0312 /* WM_HOTKEY, its save hotkey's id 1 */, ShowMenu = 0x8004 /* WM_APP + 4 */, Close = 0x0010 /* WM_CLOSE */;
+        /// <summary>Tests only: see what would be sent or opened instead.</summary>
+        public static Action<int> SendHook;
+        public static Action<string, string> OpenHook;
+
+        [DllImport("user32.dll")] static extern bool PostMessage(IntPtr hwnd, uint msg, IntPtr wp, IntPtr lp);
+        [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(uint pid);
+
+        public static void Send(int message)
+        {
+            if (SendHook != null) { SendHook(message); return; }
+            IntPtr w = Native.FindWindow("ClipperAgent", null);
+            if (w == IntPtr.Zero) return;
+            uint pid;
+            GetWindowThreadProcessId(w, out pid);
+            AllowSetForegroundWindow(pid);   // so its menu can come to the front
+            PostMessage(w, (uint)message, (IntPtr)(message == SaveClip ? 1 : 0), IntPtr.Zero);
         }
     }
 
@@ -318,39 +341,128 @@ namespace TaskbarWidgets.Widgets
 
         public override void BuildPanel(PanelBuilder p)
         {
+            // laid out like Clipper's own tray pop-up
             var s = Src.State ?? new ClipperState();
-            bool rec = s.Kind == ClipperKind.Recording;
-            var color = Lumen.Of(ColorOf(s));
+            var color = Lumen.Of(DotColor(s));
 
-            var head = new DockPanel { Margin = new Thickness(0, 0, 32, 4) };
-            var status = Lumen.Text(!s.Running ? "Closed" : rec ? "● Recording" : s.Word == "Idle" ? "Not recording" : s.Word, color, 9, true);
-            status.VerticalAlignment = VerticalAlignment.Bottom;
+            var head = new DockPanel { Margin = new Thickness(0, 0, 32, 0) };
+            var appName = Lumen.Text("Clipper", Lumen.Muted, 9.5);
+            appName.VerticalAlignment = VerticalAlignment.Center;
+            DockPanel.SetDock(appName, Dock.Right);
+            head.Children.Add(appName);
+            head.Children.Add(new Ellipse { Width = 8, Height = 8, Fill = color, Margin = new Thickness(1, 0, 9, 0), VerticalAlignment = VerticalAlignment.Center });
+            var status = Lumen.Text(!s.Running ? "Closed" : s.Word, Lumen.Ink, 11, true);
             status.Tag = "status";
-            DockPanel.SetDock(status, Dock.Right);
             head.Children.Add(status);
-            head.Children.Add(Lumen.Text("Clipper", Lumen.Ink, 13, true));
             p.Add(head);
-
-            string what = !s.Running ? "Clipper isn't running." : s.Name.Length > 0 ? s.Name : s.Detail;
-            if (what.Length > 0) p.Line(what, rec ? Lumen.Ink : Lumen.Muted, 10, rec);
-            if (s.Running && s.Word == "Game closed") p.Line("You can still save the ending.", Lumen.Muted, 9);
-            if (s.Problem.Length > 0) p.Line(s.Problem, color, 9);
-
-            if (s.Running && s.Hotkey.Length > 0)
+            var detail = Lumen.Text(!s.Running ? "Clipper isn't running." : s.Detail, Lumen.Muted, 9.5);
+            detail.Margin = new Thickness(18, 2, 0, 0);
+            detail.TextWrapping = TextWrapping.Wrap;
+            p.Add(detail);
+            if (s.Problem.Length > 0)
             {
-                p.Head("SAVE A CLIP");
-                p.Table("Press", s.Hotkey, "Saves", s.Seconds.Length > 0 ? "last " + s.Seconds + " s" : "the last moments");
+                var problem = Lumen.Text(s.Problem, color, 9);
+                problem.Margin = new Thickness(18, 4, 0, 0);
+                problem.TextWrapping = TextWrapping.Wrap;
+                p.Add(problem);
             }
-            var links = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 12, 0, 0) };
+            if (!s.Running) return;
+
+            // save: what the hotkey does (Clipper can save while recording, and just after a game closes)
+            bool canSave = s.Kind == ClipperKind.Recording || s.Word == "Game closed";
+            var label = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            label.Children.Add(Lumen.Text(s.Seconds.Length > 0 ? "Save last " + s.Seconds + " s" : "Save a clip", canSave ? Lumen.OnAccent : Lumen.Subtle, 10.5));
+            if (s.Hotkey.Length > 0)
+                label.Children.Add(new Border { BorderBrush = canSave ? Lumen.Line : Lumen.Edge, BorderThickness = new Thickness(1), CornerRadius = Lumen.RadiusMd,
+                                                Padding = new Thickness(6, 1, 6, 2), Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
+                                                Child = Lumen.Text(s.Hotkey, canSave ? Lumen.OnAccent : Lumen.Subtle, 9) });
+            var save = Button(label, canSave ? Lumen.Accent : Lumen.Surface2, canSave ? Lumen.AccentHover : null, canSave ? (Action)delegate { ClipperSource.Send(ClipperSource.SaveClip); } : null);
+            save.Height = 46;
+            save.Margin = new Thickness(0, 14, 0, 0);
+            save.CornerRadius = Lumen.RadiusLg;
+            save.Tag = "save";
+            p.Add(save);
+
+            // what to record: shown here, picked in Clipper's own pop-up (Clipper can't be told from outside).
+            // shortcut: a window picked by hand reports itself like a game, so it lights Games; needs Clipper to say which
+            bool monitor = s.Name == "Desktop", autoOff = s.Detail == "Automatic recording is off";
+            var rec = Lumen.Overline("RECORD");
+            rec.Margin = new Thickness(0, 16, 0, 6);
+            p.Add(rec);
+            var track = new Grid { Background = Lumen.Surface2 };
+            var segments = new[] { new[] { "Games", Gamepad }, new[] { "Monitor", MonitorIcon }, new[] { "Window", WindowIcon } };
+            for (int i = 0; i < segments.Length; i++)
+            {
+                track.ColumnDefinitions.Add(new ColumnDefinition());
+                bool on = monitor ? i == 1 : i == 0;
+                var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
+                var glyph = Lumen.Icon(segments[i][1], on ? Lumen.Ink : Lumen.Muted, 16);
+                glyph.Margin = new Thickness(0, 0, 8, 0);
+                row.Children.Add(glyph);
+                row.Children.Add(Lumen.Text(segments[i][0], on ? Lumen.Ink : Lumen.Muted, 10));
+                var seg = Button(row, on ? Lumen.Surface3 : Brushes.Transparent, on ? Lumen.Surface3 : Lumen.Surface3, delegate { ClipperSource.Send(ClipperSource.ShowMenu); });
+                seg.Margin = new Thickness(3);
+                seg.Height = 34;
+                seg.Tag = on ? "segment-on" : "segment";
+                seg.ToolTip = "Pick in Clipper's own menu";
+                Grid.SetColumn(seg, i);
+                track.Children.Add(seg);
+            }
+            p.Add(new Border { Child = track, CornerRadius = Lumen.RadiusLg, Background = Lumen.Surface2, ClipToBounds = true });
+            if (!monitor)
+            {
+                var hint = Lumen.Text(autoOff ? "Pick Games to record games again." : "Starts by itself when a game opens.", Lumen.Muted, 9);
+                hint.Margin = new Thickness(0, 8, 0, 0);
+                p.Add(hint);
+            }
+
+            // the tools along the bottom
+            p.Add(new Border { Height = 1, Background = Lumen.Edge, Margin = new Thickness(0, 14, 0, 8) });
+            var tools = new System.Windows.Controls.Primitives.UniformGrid { Columns = 4 };
             string library = Src.Library, clips = s.ClipsFolder;
-            if (library != null) links.Children.Add(Lumen.Link("Open library", "library", delegate { Host.ClosePanel(false); ClipperSource.Open(library); }));
-            if (clips.Length > 0 && s.ClipsFolderFound)
-            {
-                var l = Lumen.Link("Open clips folder", "clips", delegate { Host.ClosePanel(false); ClipperSource.Open(clips); });
-                if (links.Children.Count > 0) l.Margin = new Thickness(16, 0, 0, 0);
-                links.Children.Add(l);
-            }
-            if (links.Children.Count > 0) p.Add(links);
+            tools.Children.Add(Tool("Library", Film, library == null ? null : (Action)delegate { ClipperSource.Open(library); }));
+            tools.Children.Add(Tool("Folder", Folder, clips.Length > 0 && s.ClipsFolderFound ? (Action)delegate { ClipperSource.Open(clips); } : null));
+            tools.Children.Add(Tool("Settings", Sliders, library == null ? null : (Action)delegate { ClipperSource.Open(library, "--settings"); }));
+            tools.Children.Add(Tool("Quit", Power, delegate { ClipperSource.Send(ClipperSource.Close); }));
+            p.Add(tools);
+        }
+
+        // Lucide icons, as in Clipper's pop-up
+        public const string Gamepad = "M4,6 L20,6 A2,2 0 0 1 22,8 L22,16 A2,2 0 0 1 20,18 L4,18 A2,2 0 0 1 2,16 L2,8 A2,2 0 0 1 4,6 Z M6,12 L10,12 M8,10 L8,14 M15,13 L15.01,13 M18,11 L18.01,11",
+            MonitorIcon = "M4,3 L20,3 A2,2 0 0 1 22,5 L22,15 A2,2 0 0 1 20,17 L4,17 A2,2 0 0 1 2,15 L2,5 A2,2 0 0 1 4,3 Z M8,21 L16,21 M12,17 L12,21",
+            WindowIcon = "M4,4 L20,4 A2,2 0 0 1 22,6 L22,18 A2,2 0 0 1 20,20 L4,20 A2,2 0 0 1 2,18 L2,6 A2,2 0 0 1 4,4 Z M2,9 L22,9 M6,6.5 L6.01,6.5 M9,6.5 L9.01,6.5",
+            Film = "M5,3 L19,3 A2,2 0 0 1 21,5 L21,19 A2,2 0 0 1 19,21 L5,21 A2,2 0 0 1 3,19 L3,5 A2,2 0 0 1 5,3 Z M7,3 L7,21 M17,3 L17,21 M3,12 L21,12 M3,7.5 L7,7.5 M3,16.5 L7,16.5 M17,7.5 L21,7.5 M17,16.5 L21,16.5",
+            Folder = "M20,20 A2,2 0 0 0 22,18 L22,8 A2,2 0 0 0 20,6 L12.1,6 A2,2 0 0 1 10.4,5.1 L9.6,3.9 A2,2 0 0 0 7.9,3 L4,3 A2,2 0 0 0 2,5 L2,18 A2,2 0 0 0 4,20 Z",
+            Sliders = "M20,7 L11,7 M14,17 L5,17 M20,17 A3,3 0 1 1 14,17 A3,3 0 1 1 20,17 Z M10,7 A3,3 0 1 1 4,7 A3,3 0 1 1 10,7 Z",
+            Power = "M12,2 L12,12 M18.4,6.6 A9,9 0 1 1 5.6,6.6";
+
+        /// <summary>A flat button: closes the pop-up, then acts. No action: drawn, but does nothing.</summary>
+        Border Button(UIElement content, Brush fill, Brush hover, Action act)
+        {
+            var b = new Border { Child = content, Background = fill, CornerRadius = Lumen.RadiusMd };
+            if (act == null) return b;
+            b.Cursor = System.Windows.Input.Cursors.Hand;
+            b.MouseEnter += delegate { if (hover != null) b.Background = hover; };
+            b.MouseLeave += delegate { b.Background = fill; };
+            b.MouseLeftButtonUp += delegate(object o, System.Windows.Input.MouseButtonEventArgs e) { e.Handled = true; Host.ClosePanel(false); act(); };
+            return b;
+        }
+
+        Border Tool(string text, string icon, Action act)
+        {
+            var c = act != null ? Lumen.Muted : Lumen.Edge;
+            var st = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 6, 0, 6) };
+            var glyph = Lumen.Icon(icon, c, 20);
+            glyph.HorizontalAlignment = HorizontalAlignment.Center;
+            st.Children.Add(glyph);
+            var t = Lumen.Text(text, c, 9.5);
+            t.HorizontalAlignment = HorizontalAlignment.Center;
+            t.Margin = new Thickness(0, 5, 0, 0);
+            st.Children.Add(t);
+            var b = Button(st, Brushes.Transparent, Lumen.Surface2, act);
+            b.Tag = "tool:" + text;
+            b.Margin = new Thickness(2, 0, 2, 0);
+            return b;
         }
     }
 }

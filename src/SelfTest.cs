@@ -2763,9 +2763,45 @@ namespace TaskbarWidgets
             Check(Shown(sec) && part("top").Text == "Clipper" && part("under").Text == "not recording" && dot().Visibility == Visibility.Visible && dot().Fill == Theme.Dim && ringShape.Stroke == ClipperWidget.RingColor, "idle: 'Clipper', the same ring with a grey dot");
             NoThrow("pop-up opens", delegate { h.TogglePanel(w); });
             Func<string> status = () => FindAll<TextBlock>(h.LastPanelRoot).First(t => "status".Equals(t.Tag as string)).Text;
-            Check(h.PanelOpen && status() == "Not recording", "…and says 'Not recording'");
-            say("1\tBuffering\tMinecraft · last 30 s\t");
-            Check(status() == "● Recording" && FindAll<TextBlock>(h.LastPanelRoot).Any(t => t.Text == "Minecraft"), "an open pop-up follows along");
+            Func<string, Border> el = tag => FindAll<Border>(h.LastPanelRoot).FirstOrDefault(b => tag.Equals(b.Tag as string));
+            Func<string, bool> has = text => FindAll<TextBlock>(h.LastPanelRoot).Any(t => t.Text == text);
+            Check(h.PanelOpen && status() == "Idle" && has("Waiting for a game"), "…with Clipper's own words, as in its tray pop-up");
+            Check(el("save") != null && el("save").Cursor == null && el("segment-on") != null && FindAll<TextBlock>(el("segment-on")).Any(t => t.Text == "Games") && has("Starts by itself when a game opens."),
+                  "idle: Save can't be pressed, Games is lit and says it starts by itself");
+            var sent = new List<int>();
+            var opened = new List<string>();
+            ClipperSource.SendHook = m => sent.Add(m);
+            ClipperSource.OpenHook = (path, args) => opened.Add(path + "|" + args);
+            Action<FrameworkElement> click = e => e.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left) { RoutedEvent = UIElement.MouseLeftButtonUpEvent });
+            try
+            {
+                click(el("save"));
+                Check(sent.Count == 0 && h.PanelOpen, "…and clicking it sends nothing");
+                var rs = ClipperLogic.Parse("1\tBuffering\tMinecraft · last 30 s\t");
+                rs.Hotkey = "Alt+S"; rs.Seconds = "30"; rs.LibraryExe = @"C:\Clipper\library.exe"; rs.ClipsFolder = @"D:\Clips"; rs.ClipsFolderFound = true;
+                src.SetTestState(rs); h.UpdateNow(w);
+                Check(status() == "Buffering" && has("Minecraft · last 30 s") && has("Save last 30 s") && has("Alt+S"), "an open pop-up follows along: recording Minecraft, 'Save last 30 s' with its hotkey");
+                click(el("save"));
+                Check(sent.SequenceEqual(new[] { ClipperSource.SaveClip }) && !h.PanelOpen, "Save sends Clipper its save hotkey and closes the pop-up");
+                h.TogglePanel(w);
+                click(el("segment"));
+                Check(sent.Last() == ClipperSource.ShowMenu, "Monitor / Window open Clipper's own pop-up to pick from");
+                h.TogglePanel(w); click(el("tool:Library"));
+                h.TogglePanel(w); click(el("tool:Folder"));
+                h.TogglePanel(w); click(el("tool:Settings"));
+                Check(opened.SequenceEqual(new[] { @"C:\Clipper\library.exe|", @"D:\Clips|", @"C:\Clipper\library.exe|--settings" }), "Library, Folder and Settings open Clipper's library, the clips folder and its settings");
+                h.TogglePanel(w); click(el("tool:Quit"));
+                Check(sent.Last() == ClipperSource.Close, "Quit asks Clipper to close, as its own Quit does");
+                say("1\tBuffering\tDesktop · last 30 s\t");
+                h.TogglePanel(w);
+                Check(FindAll<TextBlock>(el("segment-on")).Any(t => t.Text == "Monitor") && !has("Starts by itself when a game opens."), "recording the desktop: Monitor is lit");
+                say("0\tIdle\tAutomatic recording is off\t");
+                Check(has("Pick Games to record games again."), "automatic recording off: says how to turn it back on");
+                say("1\tBuffering\tMinecraft · last 30 s\t");
+                opened.Clear(); click(el("tool:Library"));
+                Check(opened.Count == 0 && h.PanelOpen, "no library found: its button does nothing");
+            }
+            finally { ClipperSource.SendHook = null; ClipperSource.OpenHook = null; }
             h.ClosePanel(false);
             say(null);
             Check(!w.Visible && NoOverlap(h), "Clipper closed: the item goes away");
@@ -5444,7 +5480,7 @@ namespace TaskbarWidgets
                                                      "problem|3\tNot recording\tMinecraft\tRecording keeps failing: the recorder froze. Trying again.", "recording|1\tBuffering\tMinecraft · last 30 s\t" })
                         {
                             var cs = ClipperLogic.Parse(demo.Substring(demo.IndexOf('|') + 1));
-                            cs.Hotkey = "Alt+S"; cs.Seconds = "30"; cs.ClipsFolder = Path.GetTempPath(); cs.ClipsFolderFound = true;
+                            cs.Hotkey = "Alt+S"; cs.Seconds = "30"; cs.ClipsFolder = Path.GetTempPath(); cs.ClipsFolderFound = true; cs.LibraryExe = "library.exe";
                             clipS.SetTestState(cs);
                             h.UpdateNow(clipW);
                             string name = demo.Substring(0, demo.IndexOf('|'));

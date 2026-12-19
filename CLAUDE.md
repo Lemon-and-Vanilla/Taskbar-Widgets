@@ -58,7 +58,11 @@ Open problems are in `KNOWN-ISSUES.md`; keep it current.
 
 - **Clipper** reads the hidden `ClipperAgent` window that the owner's own clipping
   app makes. Its title is light, word, detail and problem, tab separated; the
-  word "Buffering" means recording. "Clipper" is a working title: if the app is
+  word "Buffering" means recording. Its pop-up copies Clipper's tray pop-up, and
+  its buttons post that window Clipper's own messages (save hotkey id 1,
+  WM_APP+4 "show menu", WM_CLOSE) and start `library.exe` (`--settings`): if
+  Clipper's `windowProc` or `menu()` change, change the widget to match.
+  "Clipper" is a working title: if the app is
   renamed, or its window or words change, this widget stops working. Check those
   first when it disappears or never says "recording".
 
