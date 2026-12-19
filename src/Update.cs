@@ -24,6 +24,24 @@ namespace TaskbarWidgets
         public static string ApiUrl = "https://api.github.com/repos/Lemon-and-Vanilla/Taskbar-Widgets/releases/latest";
         /// <summary>Tests only: lets a stand-in on this PC (http://localhost) serve releases.</summary>
         public static bool AllowLocalhost;
+        /// <summary>The public half of the owner's release key. Every release carries TaskbarWidgets-Setup.exe.sig, made by
+        /// release.ps1 with the private half (kept outside the repo, on the owner's PC only). An update without a matching
+        /// signature is never installed, so someone who gets into the GitHub account still can't push one.</summary>
+        public static string PublicKey = "<RSAKeyValue><Modulus>wAbMB6tP262yCYDGhI4p2z9wupjv8GSWNDXAaMSaSVZAVzE6WPO8aGsydmv3wpLG1C+n15mNAm0K6bwZH2V038Xi9femIK4VNQDSH3/7Gn7NZt2UQPtAPajRZAuBfzBdzqrK48VNFOPv66md73QQLbqzR8uys1vzU0Tmt4RjMMkKfIFP4ZlFm12PPUA4RftcMdw3xQbUsp19dG2/dHLmbhNWb//OHFS7r+ezm0ohaN9XU6co28tJVj59P+70dMCZFYMYj983fMifQbqEPc2dGr37o3ZktdVZbLIgwxE0pSpGlQPyi2L4bDRL1v/IhlcbY4kH0E5E6c1Oufp+S4Oq5ZUoLqnxa3tqkp1RS2pziDGr98TFLu6e/wND5VFHcf5PqICU7dUfP3HqdmvasU5h224ugYP5yp0UC66ldWahPb0vCNq3iRJC1SHgnu4HWJLAdLC/NsDNowEuP7N/NPelv1rJbFnVC2cBxhsXnEmRorBGoxukCuBAhTeSW6HZ+VYh</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>";
+
+        /// <summary>True when sig (base64) is the release key's signature of data.</summary>
+        public static bool Signed(byte[] data, string sig)
+        {
+            try
+            {
+                using (var rsa = new System.Security.Cryptography.RSACryptoServiceProvider())
+                {
+                    rsa.FromXmlString(PublicKey);
+                    return rsa.VerifyData(data, "SHA256", Convert.FromBase64String((sig ?? "").Trim()));
+                }
+            }
+            catch { return false; }
+        }
 
         public class Release { public int Version; public string Url; }
 
@@ -133,32 +151,39 @@ namespace TaskbarWidgets
             }, null, TimeSpan.FromMinutes(1), TimeSpan.FromHours(6));
         }
 
-        /// <summary>Download the release to file. Throws if it isn't a whole Taskbar Widgets exe.</summary>
+        /// <summary>Download the release to file. Throws unless it is a whole Taskbar Widgets exe signed with the owner's key.</summary>
         public static void Download(Release r, string file)
         {
             if (!Trusted(r.Url)) throw new InvalidOperationException("not a GitHub release address");
-            var req = (HttpWebRequest)WebRequest.Create(r.Url);
+            byte[] exe = Fetch(r.Url, 100000000);
+            string sig = System.Text.Encoding.ASCII.GetString(Fetch(r.Url + ".sig", 10000));
+            if (!Signed(exe, sig)) throw new InvalidDataException("the update isn't signed with the owner's key");
+            File.WriteAllBytes(file, exe);
+            // belt and braces: it must load as this program's assembly
+            string name = AssemblyName.GetAssemblyName(file).Name;
+            if (!name.StartsWith("TaskbarWidgets", StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("the download isn't Taskbar Widgets");
+        }
+
+        static byte[] Fetch(string url, long max)
+        {
+            var req = (HttpWebRequest)WebRequest.Create(url);
             req.UserAgent = Http.UserAgent;
             req.Accept = "application/octet-stream";
             req.Timeout = req.ReadWriteTimeout = 60000;
             using (var resp = (HttpWebResponse)req.GetResponse())
             using (var stream = resp.GetResponseStream())
-            using (var outFile = File.Create(file))
+            using (var mem = new MemoryStream())
             {
                 var buf = new byte[65536];
-                long total = 0;
                 int n;
                 while ((n = stream.Read(buf, 0, buf.Length)) > 0)
                 {
-                    total += n;
-                    if (total > 100000000) throw new InvalidDataException("the download is far too big");
-                    outFile.Write(buf, 0, n);
+                    if (mem.Length + n > max) throw new InvalidDataException("the download is far too big");
+                    mem.Write(buf, 0, n);
                 }
-                if (resp.ContentLength >= 0 && total != resp.ContentLength) throw new InvalidDataException("the download was cut off");
+                if (resp.ContentLength >= 0 && mem.Length != resp.ContentLength) throw new InvalidDataException("the download was cut off");
+                return mem.ToArray();
             }
-            // a half download or an error page is not an app: it must load as this program's assembly
-            string name = AssemblyName.GetAssemblyName(file).Name;
-            if (!name.StartsWith("TaskbarWidgets", StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("the download isn't Taskbar Widgets");
         }
 
         /// <summary>Download the update, put it in place of the running exe (kept as TaskbarWidgets.prev.exe) and

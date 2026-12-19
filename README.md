@@ -18,7 +18,9 @@ and the "Taskbar Widgets" shortcut in the Start menu.
 
 **Updates:** a few times a day the app asks GitHub whether there is a newer version. When there is, a small dot
 appears beside a **⋯** on the taskbar, and the right-click menu offers **Update to version N**. One click downloads
-it, keeps the old one as `TaskbarWidgets.prev.exe` and restarts. Nothing changes until you click.
+it, keeps the old one as `TaskbarWidgets.prev.exe` and restarts. Nothing changes until you click. An update is only
+installed if it is signed with the owner's private release key, which never leaves the owner's PC, so a release
+uploaded by anyone else is refused.
 
 ## Using it
 

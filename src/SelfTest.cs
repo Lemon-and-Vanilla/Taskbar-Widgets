@@ -209,6 +209,20 @@ namespace TaskbarWidgets
             string self = System.Reflection.Assembly.GetExecutingAssembly().Location;
             byte[] exeBytes = File.ReadAllBytes(self);
             int latest = Updater.Version + 1;
+            // a throwaway key stands in for the owner's (whose private half never leaves their PC), and a stranger's key
+            var testKey = new System.Security.Cryptography.RSACryptoServiceProvider(2048);
+            var strangerKey = new System.Security.Cryptography.RSACryptoServiceProvider(2048);
+            string goodSig = Convert.ToBase64String(testKey.SignData(exeBytes, "SHA256"));
+            string strangerSig = Convert.ToBase64String(strangerKey.SignData(exeBytes, "SHA256"));
+            byte[] tampered = (byte[])exeBytes.Clone();
+            tampered[tampered.Length / 2] ^= 0xFF;
+            var served = new Dictionary<string, byte[]>
+            {
+                { "/dl/good", exeBytes }, { "/dl/good.sig", Encoding.ASCII.GetBytes(goodSig) },
+                { "/dl/stranger", exeBytes }, { "/dl/stranger.sig", Encoding.ASCII.GetBytes(strangerSig) },
+                { "/dl/tampered", tampered }, { "/dl/tampered.sig", Encoding.ASCII.GetBytes(goodSig) },
+                { "/dl/unsigned", exeBytes },
+            };
             HttpListener standIn = null;
             int port = 0;
             for (int tries = 0; tries < 20 && (standIn == null || !standIn.IsListening); tries++)
@@ -230,15 +244,19 @@ namespace TaskbarWidgets
                     {
                         string p = c.Request.Url.AbsolutePath;
                         byte[] body = p == "/latest" ? Encoding.UTF8.GetBytes(rel("v" + latest, Updater.AssetName, baseUrl + "/dl/good"))
-                                    : p == "/dl/good" ? exeBytes : Encoding.UTF8.GetBytes("<html>rate limited</html>");
-                        c.Response.OutputStream.Write(body, 0, body.Length);
+                                    : served.ContainsKey(p) ? served[p] : null;
+                        if (body == null) c.Response.StatusCode = 404;
+                        else c.Response.OutputStream.Write(body, 0, body.Length);
                     }
                     catch { }
                     c.Response.Close();
                 }
             }) { IsBackground = true }.Start();
 
-            string savedApi = Updater.ApiUrl;
+            string savedApi = Updater.ApiUrl, ownerKey = Updater.PublicKey;
+            Group("updates: the owner's release key");
+            NoThrow("the public key built into the app reads", delegate { using (var k = new System.Security.Cryptography.RSACryptoServiceProvider()) { k.FromXmlString(ownerKey); if (k.KeySize < 3072 || !k.PublicOnly) throw new Exception("weak or private key"); } });
+            Updater.PublicKey = testKey.ToXmlString(false);
             string tmp = Path.Combine(Path.GetTempPath(), "tbw-selftest-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(tmp);
             try
@@ -254,8 +272,11 @@ namespace TaskbarWidgets
 
                 string dl = Path.Combine(tmp, "dl.exe");
                 Updater.Download(Updater.Available, dl);
-                Check(File.ReadAllBytes(dl).Length == exeBytes.Length, "the download is the whole exe");
-                Check(ThrownBy(delegate { Updater.Download(new Updater.Release { Version = latest, Url = baseUrl + "/dl/bad" }, dl); }) == typeof(BadImageFormatException), "…an error page instead of an exe is refused");
+                Check(File.ReadAllBytes(dl).Length == exeBytes.Length, "a release signed with the owner's key downloads whole");
+                Func<string, Type> refused = name => { File.Delete(dl); var t = ThrownBy(delegate { Updater.Download(new Updater.Release { Version = latest, Url = baseUrl + "/dl/" + name }, dl); }); return File.Exists(dl) ? typeof(void) : t; };
+                Check(refused("stranger") == typeof(InvalidDataException), "…one signed with anyone else's key is refused (someone who got into the GitHub account)");
+                Check(refused("tampered") == typeof(InvalidDataException), "…so is an exe changed after it was signed");
+                Check(refused("unsigned") == typeof(WebException) && refused("missing") == typeof(WebException), "…and one with no signature, or an error page instead of an exe");
                 Check(ThrownBy(delegate { Updater.Download(new Updater.Release { Version = latest, Url = "https://example.com/x.exe" }, dl); }) == typeof(InvalidOperationException), "…and an address that isn't GitHub is never fetched");
 
                 Group("updates: putting the new exe in place");
@@ -320,6 +341,7 @@ namespace TaskbarWidgets
             finally
             {
                 Updater.ApiUrl = savedApi;
+                Updater.PublicKey = ownerKey;
                 Updater.AllowLocalhost = false;
                 Updater.NoStartInTests = false;
                 Updater.Skip = 0;

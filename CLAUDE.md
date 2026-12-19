@@ -15,7 +15,9 @@ Open problems are in `KNOWN-ISSUES.md`; keep it current.
   shell can't answer it). Use this, not plain `build.cmd`, for the running copy.
 - **Release:** only when the owner says "release". Raise `Version` in
   `src/Update.cs` by one, commit, push, then `release.ps1 -Notes "..."` (needs
-  `gh`, signed in by the owner). Every installed copy, the owner's PCs and
+  `gh`, signed in by the owner). It signs the release with the owner's private
+  key (path in `CLAUDE.local.md`; never copy it into the repo or a commit), and
+  the app refuses an update without that signature. Every installed copy, the owner's PCs and
   friends', then offers it as an update; friends install from the release's
   `TaskbarWidgets-Setup.exe` (the same exe: that name makes it install itself).
   Tests use a stand-in GitHub on localhost (`TestUpdates` in `src/SelfTest.cs`).

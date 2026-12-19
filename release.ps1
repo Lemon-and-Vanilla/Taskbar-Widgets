@@ -5,10 +5,13 @@
 # Only when the owner says "release". Before running it, raise Version in src\Update.cs by one, commit and push.
 #   powershell -NoProfile -ExecutionPolicy Bypass -File release.ps1 -Notes "What changed, in plain words"
 #
-# Needs the GitHub command line (gh), signed in once with "gh auth login".
+# Needs the GitHub command line (gh), signed in once with "gh auth login", and the owner's release key: by default
+# WidgetsKeys\release-signing-key.xml in the Windows user folder (or -Key <file>). It is never in this repo.
+# The installed apps only accept an update signed with it, so a release made without it (by anyone who gets
+# into the GitHub account) is ignored.
 # It builds, runs the self-test (also with German and Turkish number formats) and stops on any failure.
 
-param([Parameter(Mandatory = $true)][string]$Notes)
+param([Parameter(Mandatory = $true)][string]$Notes, [string]$Key = (Join-Path $env:USERPROFILE 'WidgetsKeys\release-signing-key.xml'))
 
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -20,6 +23,14 @@ $m = Select-String -Path src\Update.cs -Pattern 'public const int Version = (\d+
 if (-not $m) { Stop-Here "couldn't read Version in src\Update.cs." }
 $version = [int]$m.Matches[0].Groups[1].Value
 $tag = "v$version"
+
+if (-not (Test-Path $Key)) { Stop-Here "no release key at '$Key'." }
+$rsa = New-Object System.Security.Cryptography.RSACryptoServiceProvider
+$rsa.FromXmlString([IO.File]::ReadAllText($Key))
+if ($rsa.PublicOnly) { Stop-Here "'$Key' is only the public half of the key." }
+if ((Get-Content src\Update.cs -Raw) -notmatch [regex]::Escape($rsa.ToXmlString($false))) {
+    Stop-Here "that key doesn't match the one built into the app (PublicKey in src\Update.cs)."
+}
 
 git fetch --quiet
 if (git status --porcelain --untracked-files=no) { Stop-Here "there are changes not committed yet." }
@@ -39,6 +50,8 @@ foreach ($culture in 'de-DE', 'tr-TR') {
 
 $setup = Join-Path $here 'TaskbarWidgets-Setup.exe'
 Copy-Item .\TaskbarWidgets.new.exe $setup -Force
-& gh release create $tag $setup --target main --title "Version $version" --notes $Notes
+$sig = "$setup.sig"
+[IO.File]::WriteAllText($sig, [Convert]::ToBase64String($rsa.SignData([IO.File]::ReadAllBytes($setup), 'SHA256')))
+& gh release create $tag $setup $sig --target main --title "Version $version" --notes $Notes
 if ($LASTEXITCODE -ne 0) { Stop-Here "GitHub refused the release (message above)." }
 Write-Host "Released $tag. Installed copies will offer it within 6 hours (or at their next start)." -ForegroundColor Green
