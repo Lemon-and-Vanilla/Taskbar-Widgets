@@ -243,9 +243,10 @@ namespace TaskbarWidgets.Widgets
                 try { return Http.GetJson("https://api.weather.gov/alerts/active?point=" + Http.Num(la) + "," + Http.Num(lo)); }
                 catch (System.Net.WebException e)
                 {
-                    // the US National Weather Service answers 4xx for points it doesn't cover: not an error
+                    // the US National Weather Service answers 400 or 404 for points it doesn't cover: not an error.
+                    // Any other answer (429 "slow down", 403) is a failure: keep the last real alerts and try again
                     var resp = e.Response as System.Net.HttpWebResponse;
-                    if (resp == null || (int)resp.StatusCode < 400 || (int)resp.StatusCode >= 500) throw;
+                    if (resp == null || (resp.StatusCode != System.Net.HttpStatusCode.BadRequest && resp.StatusCode != System.Net.HttpStatusCode.NotFound)) throw;
                     return new Dictionary<string, object> { { "features", new object[0] }, { "unsupported", true } };
                 }
             };
@@ -353,7 +354,7 @@ namespace TaskbarWidgets.Widgets
         public void ToggleUnits()
         {
             Set("units", Imperial ? "metric" : "imperial");
-            cfg.Save();
+            cfg.SaveSoon();
             Invalidate();
         }
 
@@ -362,7 +363,7 @@ namespace TaskbarWidgets.Widgets
             lock (placeLock)
             {
                 Set("lat", null); Set("lon", null); Set("place", null); Set("ocean_lat", null); Set("ocean_lon", null);
-                cfg.Save();
+                cfg.SaveSoon();
             }
             Invalidate();
         }
@@ -402,7 +403,7 @@ namespace TaskbarWidgets.Widgets
             lock (placeLock)
             {
                 Set("lat", lat); Set("lon", lon); Set("place", place); Set("ocean_lat", null); Set("ocean_lon", null);
-                cfg.Save();
+                cfg.SaveSoon();
             }
             Invalidate();
             return true;
@@ -456,7 +457,9 @@ namespace TaskbarWidgets.Widgets
         {
             if (value == null) return "–";
             double metres = string.Equals(unit, "ft", StringComparison.OrdinalIgnoreCase) ? value.Value * 0.3048 : value.Value;
-            return imperial ? R(metres / 1609.344) + " mi" : R(metres / 1000.0) + " km";
+            double far = imperial ? metres / 1609.344 : metres / 1000.0;
+            // fog: 400 m is "0.2 mi", not "0 mi" (whole numbers only from 10 up)
+            return (far < 10 ? F(far, "0.#") : R(far)) + (imperial ? " mi" : " km");
         }
 
         static readonly string[] Points = { "N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW" };
@@ -744,6 +747,7 @@ namespace TaskbarWidgets.Widgets
             string q = InputDialog.Ask("Weather location",
                 (problem != null ? problem + "\n\n" : "") + "City name (for example: Austin, TX)\nor latitude, longitude:", initial);
             if (q == null) return;
+            IntPtr before = Native.GetForegroundWindow();   // what the user was in once the dialog closed
             bool ok = false;
             var src = Src;
             Host.RunInBackground("set location",
@@ -751,7 +755,8 @@ namespace TaskbarWidgets.Widgets
                 delegate
                 {
                     if (ok) Host.RefreshNow(Plugin);
-                    else AskLocation("Couldn't find “" + q + "” (or there is no connection).", q);
+                    else if (Native.GetForegroundWindow() == before || Native.IsOursOrTaskbar(Native.GetForegroundWindow())) AskLocation("Couldn't find “" + q + "” (or there is no connection).", q);
+                    else Log.Write("weather: couldn't find the place \"" + q + "\"; not asking again over another app");   // a full-screen game must not lose focus to a dialog
                 });
         }
     }
@@ -1158,10 +1163,43 @@ namespace TaskbarWidgets.Widgets
             p.Add(row);
         }
 
+        /// <summary>Alerts for the user's own area. Active ones go near the top of the pop-up, right under
+        /// the current conditions: a warning is the most urgent thing there.</summary>
+        static void AddLocalAlerts(PanelBuilder p, WxState s, List<LocalAlert> local)
+        {
+            p.Head("ALERTS FOR YOUR AREA (" + local.Count + ")", local.Count > 0 ? NwsColors.TextBrush(local[0].Event) : null);
+            if (local.Count > 0)
+            {
+                foreach (var a in local.Take(5))
+                {
+                    var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 0) };
+                    row.Children.Add(new System.Windows.Shapes.Ellipse
+                    {
+                        Width = 9, Height = 9, Fill = NwsColors.OfficialBrush(a.Event), Margin = new Thickness(0, 1, 7, 0),
+                        VerticalAlignment = VerticalAlignment.Center, ToolTip = "Official NWS colour"
+                    });
+                    row.Children.Add(Lumen.Text(a.Event + (a.Count > 1 ? "  ×" + a.Count : ""), NwsColors.TextBrush(a.Event), 10, true));
+                    p.Add(row);
+                    foreach (string headline in a.Headlines.Take(2))
+                    {
+                        var h = Lumen.Text(headline, Lumen.Muted, 8);
+                        h.TextWrapping = TextWrapping.Wrap;
+                        h.Margin = new Thickness(16, 0, 0, 0);
+                        p.Add(h);
+                    }
+                }
+                if (local.Count > 5) p.Line("+ " + (local.Count - 5) + " more alert types", Lumen.Muted, 8);
+            }
+            else p.Line(J.Bool(s.LocalAlerts, "unsupported") == true ? "Not available here (US National Weather Service only)."
+                : s.LocalAlerts == null ? "Alert feed isn't available right now." : "No active alerts.", Lumen.Muted, 9);
+        }
+
         static void AddRadar(PanelBuilder p, WxState s)
         {
-            HeadWithNote(p, "RADAR", "last 2 hours · click to pause");
-            if (s.Lat == null || s.Lon == null || double.IsNaN(s.Lat.Value) || double.IsNaN(s.Lon.Value))
+            bool placed = !(s.Lat == null || s.Lon == null || double.IsNaN(s.Lat.Value) || double.IsNaN(s.Lon.Value));
+            // the note describes the radar: without one it would promise something that isn't there
+            HeadWithNote(p, "RADAR", placed ? "last 2 hours · click to pause" : "");
+            if (!placed)
             {
                 p.Line("Radar needs your location.", Lumen.Muted, 9);
                 return;
@@ -1438,6 +1476,9 @@ namespace TaskbarWidgets.Widgets
             }
             else p.Line("Current conditions aren't available right now.", Lumen.Muted, 9);
 
+            var local = WeatherAlerts.LocalAlerts(s);
+            bool alertsOnTop = local.Count > 0;
+            if (alertsOnTop) AddLocalAlerts(p, s, local);
             AddRadar(p, s);
             AddGraphs(p, s);
             AddTenDay(p, s);
@@ -1450,8 +1491,8 @@ namespace TaskbarWidgets.Widgets
                 string hu = imp ? " ft" : " m";
                 p.Table(
                     "Sea temp", Wx.F(J.Num(m, "sea_surface_temperature"), "0.0") + tu,
-                    "Waves", Wx.F(J.Num(m, "wave_height") ?? 0, "0.0") + hu + " @ " + Wx.R(J.Num(m, "wave_period") ?? 0) + "s",
-                    "Swell", Wx.F(J.Num(m, "swell_wave_height") ?? 0, "0.0") + hu,
+                    "Waves", J.Num(m, "wave_height") == null ? "–" : Wx.F(J.Num(m, "wave_height"), "0.0") + hu + (J.Num(m, "wave_period") == null ? "" : " @ " + Wx.R(J.Num(m, "wave_period")) + "s"),
+                    "Swell", J.Num(m, "swell_wave_height") == null ? "–" : Wx.F(J.Num(m, "swell_wave_height"), "0.0") + hu,
                     "Wave dir", J.Num(m, "wave_direction") == null ? "–" : Wx.Compass(J.Num(m, "wave_direction")));
                 if (s.MarineDistKm != null)
                     p.Line("Nearest open water ≈ " + (imp ? Wx.R(s.MarineDistKm * 0.621) + " mi" : Wx.R(s.MarineDistKm) + " km") + " away", Lumen.Muted, 8);
@@ -1459,32 +1500,7 @@ namespace TaskbarWidgets.Widgets
             else p.Line("No ocean data found near this location.", Lumen.Muted, 9);
             EnsoLogic.AddToPanel(p, s.Enso, imp);
 
-            var local = WeatherAlerts.LocalAlerts(s);
-            p.Head("ALERTS FOR YOUR AREA (" + local.Count + ")", local.Count > 0 ? NwsColors.TextBrush(local[0].Event) : null);
-            if (local.Count > 0)
-            {
-                foreach (var a in local.Take(5))
-                {
-                    var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 0) };
-                    row.Children.Add(new System.Windows.Shapes.Ellipse
-                    {
-                        Width = 9, Height = 9, Fill = NwsColors.OfficialBrush(a.Event), Margin = new Thickness(0, 1, 7, 0),
-                        VerticalAlignment = VerticalAlignment.Center, ToolTip = "Official NWS colour"
-                    });
-                    row.Children.Add(Lumen.Text(a.Event + (a.Count > 1 ? "  ×" + a.Count : ""), NwsColors.TextBrush(a.Event), 10, true));
-                    p.Add(row);
-                    foreach (string headline in a.Headlines.Take(2))
-                    {
-                        var h = Lumen.Text(headline, Lumen.Muted, 8);
-                        h.TextWrapping = TextWrapping.Wrap;
-                        h.Margin = new Thickness(16, 0, 0, 0);
-                        p.Add(h);
-                    }
-                }
-                if (local.Count > 5) p.Line("+ " + (local.Count - 5) + " more alert types", Lumen.Muted, 8);
-            }
-            else p.Line(J.Bool(s.LocalAlerts, "unsupported") == true ? "Not available here (US National Weather Service only)."
-                : s.LocalAlerts == null ? "Alert feed isn't available right now." : "No active alerts.", Lumen.Muted, 9);
+            if (!alertsOnTop) AddLocalAlerts(p, s, local);
 
             IList storms = J.List(s.Storms, "activeStorms");
             p.Head("TROPICAL ACTIVITY (" + storms.Count + ")", storms.Count > 0 ? Lumen.Danger : null);

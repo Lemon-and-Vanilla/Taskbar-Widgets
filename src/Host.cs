@@ -163,7 +163,7 @@ namespace TaskbarWidgets
             if (name == Config.Profile) return true;
             if (!Config.SwitchProfile(name)) return false;
             Log.Write("profile: now using \"" + name + "\"");
-            Config.Save();
+            Config.Save();   // direct: the merge with the other PC's latest has to happen before the layout is drawn
             ReloadLayout();
             return true;
         }
@@ -214,7 +214,7 @@ namespace TaskbarWidgets
             sec.Widgets.Remove(w);
             sec.Widgets.Insert(j, w);
             for (int i = 0; i < sec.Widgets.Count; i++) Config.Set("layout", sec.Widgets[i].Id, "pos", i);
-            Config.Save();
+            Config.SaveSoon();   // not on the UI thread: a held file would freeze the bar (the save at quit is direct)
             Relayout();
             // some items draw differently when they come first (spacing): redraw them all in their new places
             foreach (var x in sec.Widgets.ToList()) { var item = x; Try(item.Id + ".Refresh", item.Refresh); }
@@ -554,7 +554,7 @@ namespace TaskbarWidgets
             else { s.X = null; s.Auto = false; }
             Log.Write("moved " + s.Plugin + " to the " + BarName(b));
             Relayout();
-            Config.Save();
+            Config.SaveSoon();   // not on the UI thread: a held file would freeze the bar (the save at quit is direct)
         }
 
         /// <summary>A section dragged and let go over another monitor's taskbar moves there.
@@ -841,7 +841,7 @@ namespace TaskbarWidgets
                 // here meanwhile; while they are, nothing on this taskbar is saved, so all go back where they were
                 bool visitors = placed.Any(s => IsVisitor(s));
                 if (!visitors && KeepJoined(placed)) changed = true;
-                double[] want = placed.Select(s => s.X.Value).ToArray();
+                double[] want = placed.Select(s => s.X.GetValueOrDefault()).ToArray();   // X reads the live config: another thread's merge can clear it between the filter and here
                 double[] pos = LayoutMath.Place(want, placed.Select(s => s.Width).ToArray(), bar.Usable, bar.Gap);
                 for (int i = 0; i < placed.Count; i++)
                 {
@@ -940,7 +940,7 @@ namespace TaskbarWidgets
             }
             Log.Write((on ? "showing" : "hiding") + " item: " + w.Title);
             Config.Set("layout", w.Id, "enabled", on);
-            Config.Save();
+            Config.SaveSoon();   // not on the UI thread: a held file would freeze the bar (the save at quit is direct)
             if (on) Interlocked.Exchange(ref wstate[w].LastTicks, 0);
             if (!on && panelWidget == w) ClosePanel(true);
             // turned off: it's no longer on screen, so its animations and live readers stop (turned on: they go again)
@@ -955,7 +955,7 @@ namespace TaskbarWidgets
         public void ResetLayout()
         {
             foreach (var s in Sections) { s.X = null; s.Auto = false; s.Monitor = null; }
-            Config.Save();
+            Config.SaveSoon();   // not on the UI thread: a held file would freeze the bar (the save at quit is direct)
             Relayout();
         }
 
@@ -1400,9 +1400,8 @@ namespace TaskbarWidgets
             var mw = new QuietWindow { Owner = bar.Win, SizeToContent = SizeToContent.WidthAndHeight, Content = root };
             mw.Closed += delegate { if (menu == mw) { menu = null; CloseMenu(false); } };   // closed along with its taskbar
             menu = mw;
-            root.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-            Size size = root.DesiredSize;
             RECT mon = Native.MonitorRectAt(p);
+            Size size = Chrome.FitMenu(root, (mon.Bottom - mon.Top) / scale - 16);
             double x = bar.Edge == Edge.Right ? p.X / scale - size.Width : p.X / scale;
             double y = bar.TopDocked || bar.Vertical ? p.Y / scale : p.Y / scale - size.Height;
             x = Math.Max(mon.Left / scale, Math.Min(x, mon.Right / scale - size.Width));
@@ -1462,12 +1461,17 @@ namespace TaskbarWidgets
 
         /// <summary>While a pop-up or menu is open: close on a click anywhere else, and close the
         /// menu once the cursor has left it for a moment.</summary>
+        bool transientButtonWasDown;
         void WatchTransient()
         {
             POINT p;
             if (!Native.GetCursorPos(out p)) return;
             bool settled = (DateTime.UtcNow - transientOpenedUtc).TotalMilliseconds > 250;
-            if (settled && Native.AnyMouseButtonDown() && !Native.IsOurWindowAt(p) && !IsOverSection(p))
+            // a click is a button going down outside: dragging the pop-up's scroll bar out past its edge, or releasing a
+            // press that began inside, must not close it
+            bool down = Native.AnyMouseButtonDown(), pressedNow = down && !transientButtonWasDown;
+            transientButtonWasDown = down;
+            if (settled && pressedNow && !Native.IsOurWindowAt(p) && !IsOverSection(p))
             {
                 CloseTransient(false, "clicked elsewhere");
                 return;
@@ -1531,7 +1535,7 @@ namespace TaskbarWidgets
             if (mouse != null) { mouse.Dispose(); mouse = null; }
             if (tickTimer != null) tickTimer.Stop();
             if (schedTimer != null) schedTimer.Stop();
-            Config.Save();
+            Config.SaveFinal();
         }
     }
 
@@ -1610,6 +1614,9 @@ namespace TaskbarWidgets
                 {
                     if (k == null) return;
                     var v = k.GetValue(Name) as string;
+                    // only the installed copy: a test build (TaskbarWidgets.new.exe) started by hand must not take over
+                    // the entry, or after the next install Windows would start a file that is gone
+                    if (!string.Equals(System.IO.Path.GetFileName(Assembly.GetExecutingAssembly().Location), "TaskbarWidgets.exe", StringComparison.OrdinalIgnoreCase)) return;
                     if (v != null && !string.Equals(v, Command, StringComparison.OrdinalIgnoreCase)) k.SetValue(Name, Command);
                 }
             }

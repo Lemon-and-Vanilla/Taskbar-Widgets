@@ -535,6 +535,10 @@ namespace TaskbarWidgets
         {
             page.Children.Add(Title("My widgets"));
             page.Children.Add(Note("Make your own widgets. Each one gets its own spot on the taskbar that you can drag around like the others."));
+            // where "couldn't be written to config.json" shows after a save, duplicate or delete (nothing said it before)
+            status = Note("");
+            status.Margin = new Thickness(0, 6, 0, 0);
+            page.Children.Add(status);
 
             var add = new StackPanel();
             add.Children.Add(Lumen.Text("Add a widget", Lumen.Ink, 10.5, true));
@@ -624,6 +628,7 @@ namespace TaskbarWidgets
             d.Name = (d.Name + " copy").Trim();
             host.SaveCustom(d);
             Rebuild();
+            if (!host.Config.LastSaveOk) Say(NotOnDisk().Trim(), true);
         }
 
         public void Delete(string id)
@@ -632,6 +637,7 @@ namespace TaskbarWidgets
             confirmDelete = null;
             if (Draft != null && Draft.Id == id) Draft = null;
             Rebuild();
+            if (!host.Config.LastSaveOk) Say(NotOnDisk().Trim(), true);
         }
 
         public void Cancel() { Draft = null; Rebuild(); }

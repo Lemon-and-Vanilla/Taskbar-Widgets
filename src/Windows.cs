@@ -115,12 +115,12 @@ namespace TaskbarWidgets
             };
             var bar = ScrollBarStyle;
             if (bar != null) scroll.Resources[typeof(System.Windows.Controls.Primitives.ScrollBar)] = bar;
-            // too tall to fit: leave room for the scroll bar, so it doesn't sit on top of wide content
+            // too tall to fit (the room inside is the height minus 34: 16 + 16 padding, 1 + 1 edge): leave room for the scroll bar, so it doesn't sit on top of wide content
             // (radar, graphs) and cut off its right edge
             try
             {
                 content.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-                if (content.DesiredSize.Height > Math.Max(120, maxHeight) - 26 && !double.IsNaN(content.Width) && content.Width > 0)
+                if (content.DesiredSize.Height > Math.Max(120, maxHeight) - 34 && !double.IsNaN(content.Width) && content.Width > 0)
                     scroll.Width = content.Width + content.Margin.Left + content.Margin.Right
                                    + (bar != null ? ScrollBarWidth + ScrollBarGap : SystemParameters.VerticalScrollBarWidth + 6);
             }
@@ -141,6 +141,24 @@ namespace TaskbarWidgets
             };
             Theme.Crisp(border);
             return border;
+        }
+
+        /// <summary>A menu taller than the room it has (a scaled screen, many custom widgets) scrolls, so every row,
+        /// Settings and Quit included, can still be reached. Returns the size to show it at.</summary>
+        public static Size FitMenu(FrameworkElement menu, double availableHeight)
+        {
+            menu.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            var border = menu as Border;
+            var scroll = border == null ? null : border.Child as ScrollViewer;
+            if (scroll != null && menu.DesiredSize.Height > availableHeight)
+            {
+                // the border's own padding and edge take about 10
+                scroll.MaxHeight = Math.Max(120, availableHeight - 10);
+                scroll.Width = double.NaN;
+                menu.InvalidateMeasure();   // a window that isn't being laid out yet would keep the size it measured before
+                menu.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            }
+            return menu.DesiredSize;
         }
 
         public static FrameworkElement Menu(IList<MenuEntry> entries, Action<MenuEntry> onPick)
@@ -193,9 +211,17 @@ namespace TaskbarWidgets
                 BorderThickness = new Thickness(1),
                 CornerRadius = Lumen.RadiusLg,
                 Padding = new Thickness(0, 4, 0, 4),
-                Child = stack,
                 SnapsToDevicePixels = true
             };
+            // inside a scroller that stays out of the way until the menu is taller than the screen (see FitMenu)
+            var scroll = new ScrollViewer
+            {
+                Content = stack, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false, Tag = "menuscroll"
+            };
+            var sbar = ScrollBarStyle;
+            if (sbar != null) scroll.Resources[typeof(System.Windows.Controls.Primitives.ScrollBar)] = sbar;
+            border.Child = scroll;
             Theme.Crisp(border);
             return border;
         }

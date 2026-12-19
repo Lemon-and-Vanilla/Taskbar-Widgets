@@ -132,9 +132,10 @@ namespace TaskbarWidgets.Widgets
         /// <summary>"+3.3 °C" (and "+5.9 °F" in brackets for Fahrenheit users).</summary>
         public static string AnomText(double anom, bool imperial)
         {
+            anom = Math.Round(anom, 1);   // no "−0.0"; the °F is worked out from the °C shown, so the two always agree
             string c = (anom >= 0 ? "+" : "−") + Math.Abs(anom).ToString("0.0", CultureInfo.InvariantCulture) + " °C";
             if (!imperial) return c;
-            double f = anom * 1.8;
+            double f = Math.Round(anom * 1.8, 1);
             return c + " (" + (f >= 0 ? "+" : "−") + Math.Abs(f).ToString("0.0", CultureInfo.InvariantCulture) + " °F)";
         }
 

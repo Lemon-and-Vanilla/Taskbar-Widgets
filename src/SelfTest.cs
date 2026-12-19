@@ -835,6 +835,15 @@ namespace TaskbarWidgets
                 h.LastMenuRoot.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
                 if (h.LastMenuRoot.DesiredSize.Height < 100) throw new Exception("menu came out empty");
             });
+            {
+                var rows = Enumerable.Range(0, 60).Select(i => MenuEntry.Item("Row " + i, delegate { })).ToList();
+                var tall = Chrome.Menu(rows, e => { });
+                var natural = Chrome.FitMenu(tall, 5000);
+                var fitted = Chrome.FitMenu(Chrome.Menu(rows, e => { }), 500);
+                Check(natural.Height > 1200 && fitted.Height <= 500 && fitted.Height > 300, "a menu taller than the screen is cut to fit and scrolls (" + natural.Height.ToString("0") + " -> " + fitted.Height.ToString("0") + ")");
+                var shortMenu = Chrome.Menu(rows.Take(3).ToList(), e => { });
+                Check(Math.Abs(Chrome.FitMenu(shortMenu, 500).Height - Chrome.FitMenu(Chrome.Menu(rows.Take(3).ToList(), e => { }), 5000).Height) < 0.5, "a short menu is left as it is");
+            }
             Check(h.PickMenuByLabel("Item b.one") && !h.IsItemEnabled(b1) && !h.MenuOpen, "ticking an item in the menu hides it and closes the menu");
             h.ShowMenu(a1);
             Check(h.PickMenuByLabel("Item b.one") && h.IsItemEnabled(b1), "ticking it again shows it");
@@ -1057,6 +1066,17 @@ namespace TaskbarWidgets
             Check(FindAll<TextBlock>(hc.LastPanelRoot).Any(t => t.Text.StartsWith("From your calendar feed")), "the pop-up says what the feed can't tell (submissions, grades)");
             var refused = CanvasDue.Summarize(src, new CanvasState { FeedMode = true, AuthFailed = true }, cv.Now());
             Check(refused.Line1 == "Reconnect Canvas" && refused.Line2 == "CALENDAR LINK REFUSED", "a link Canvas no longer accepts: asks to reconnect");
+            var unreachable = CanvasDue.Summarize(src, new CanvasState { FeedMode = true, Error = "Canvas: UnknownError" }, cv.Now());
+            Check(unreachable.Line1 == "Canvas" && unreachable.Line2 == "CAN'T REACH CANVAS" && unreachable.Count == 0, "no data yet and no network: says it can't reach Canvas, not 'All caught up'");
+            var staleEmpty = CanvasDue.Summarize(src, new CanvasState { FeedMode = true, Error = "Couldn't reach Canvas just now; showing data from 3:00 PM.", Stale = true }, cv.Now());
+            Check(staleEmpty.Line2 != "CAN'T REACH CANVAS", "an account that really has nothing due isn't called unreachable after one network blip");
+            {
+                var missed = new CanvasState { FeedMode = true, Items = new List<CanvasItem> { new CanvasItem { Uid = "m1", Title = "Missed", Course = "X", Due = cv.Now().AddMinutes(-3) }, new CanvasItem { Uid = "m2", Title = "Coming", Course = "X", Due = cv.Now().AddHours(5) } } };
+                var sm = CanvasDue.Summarize(src, missed, cv.Now());
+                Check(sm.Overdue == 0 && sm.Count == 1 && sm.Line1 == "Coming", "calendar feed: a deadline that just passed is gone, not a red 'late' until the next fetch");
+                var tk = new CanvasState { Items = missed.Items };
+                Check(CanvasDue.Summarize(src, tk, cv.Now()).Overdue == 1, "…while with an access token (which knows what's handed in) it still counts as late");
+            }
             Check(!CanvasLogic.FeedGoneForGood(0) && !CanvasLogic.FeedGoneForGood(1) && CanvasLogic.FeedGoneForGood(2) && CanvasLogic.FeedGoneForGood(5),
                   "one refusal (often an outage page) is retried; only two in a row ask you to set Canvas up again");
             hc.ClosePanel(false);
@@ -1140,8 +1160,8 @@ namespace TaskbarWidgets
             var tallPanel = Chrome.Panel(new StackPanel { Width = 500, Height = 2000 }, 800, null);
             tallPanel.Measure(new Size(2000, 800)); tallPanel.Arrange(new Rect(0, 0, tallPanel.DesiredSize.Width, 800)); tallPanel.UpdateLayout();
             var sbars = FindVisual<System.Windows.Controls.Primitives.ScrollBar>(tallPanel).Where(b => b.Visibility == Visibility.Visible).ToList();
-            Check(sbars.Count == 1 && Math.Abs(sbars[0].ActualWidth - Chrome.ScrollBarWidth) < 0.5 && FindVisual<System.Windows.Controls.Primitives.RepeatButton>(sbars[0]).All(r => r.ActualHeight == 0 || r.Template.VisualTree == null || true)
-                  && FindVisual<System.Windows.Controls.Primitives.Thumb>(sbars[0]).Count == 1, "…drawn " + (sbars.Count == 1 ? sbars[0].ActualWidth.ToString("0.#") : "?") + " px wide, with a thumb and no arrow buttons");
+            Check(sbars.Count == 1 && Math.Abs(sbars[0].ActualWidth - Chrome.ScrollBarWidth) < 0.5
+                  && FindVisual<System.Windows.Controls.Primitives.Thumb>(sbars[0]).Count == 1, "…drawn " + (sbars.Count == 1 ? sbars[0].ActualWidth.ToString("0.#") : "?") + " px wide, with a thumb");
             Check(sbars.Count == 1 && sbars[0].Margin.Top >= 20, "…starting below the ✕ so they don't overlap");
             var shortOne = FindAll<ScrollViewer>(Chrome.Panel(new StackPanel { Width = 500, Height = 100 }, 800, null)).First();
             Check(double.IsNaN(shortOne.Width), "…one that fits has no empty gutter");
@@ -1308,6 +1328,16 @@ namespace TaskbarWidgets
                 var pn = new PanelBuilder(WeatherPanel.Width);
                 WeatherPanel.Build(pn, st);
                 Check(FindAll<RadarView>(pn.Root).Count == 0 && FindAll<TextBlock>(pn.Root).Any(t => t.Text == "Radar needs your location."), "no location: a note instead of the radar");
+                Check(!FindAll<TextBlock>(pn.Root).Any(t => t.Text.Contains("click to pause")), "…and no 'click to pause' for a radar that isn't there");
+                {
+                    var keep = st.Marine;
+                    st.Marine = J.Parse("{'current': {'sea_surface_temperature': 73.7}}");   // a sea reading with no wave data
+                    var pm = new PanelBuilder(WeatherPanel.Width);
+                    WeatherPanel.Build(pm, st);
+                    var mt = FindAll<TextBlock>(pm.Root).Select(t => t.Text).ToList();
+                    Check(mt.Contains("73.7°F") && !mt.Any(t => t.Contains("0.0 ft") || t.Contains("@ 0s")), "no wave data: a dash, not '0.0 ft @ 0s'");
+                    st.Marine = keep;
+                }
                 Group("weather pop-up: 10-day forecast");
                 var tw = J.Parse("{'current': {'temperature_2m': 60}, 'daily': {'time': ['2026-11-16','2026-11-17','2026-11-18','bad','2026-11-20','2026-11-21','2026-11-22','2026-11-23','2026-11-24','2026-11-25','2026-11-26','2026-11-27'],"
                     + "'weather_code': [0, 61, 95, 3, null, 71, 2, 1, 45, 80, 0, 0],"
@@ -1404,6 +1434,7 @@ namespace TaskbarWidgets
                     if (url.Contains("/v2/radar/f5/")) return Encoding.UTF8.GetBytes("<html>not an image</html>");   // one broken frame
                     return png;
                 };
+                RadarView.ForgetLive();   // an earlier test's paused radar isn't on screen any more
                 var live = new RadarView(39.799, -89.644, 500, 270);
                 for (int t = 0; t < 200 && !live.Ready; t++) Pump(50);
                 Check(live.Ready && live.FrameCount == 13 && live.CurrentFrame == 12, "13 frames loaded, starting on the newest (" + live.FrameCount + ", at " + live.CurrentFrame + ")");
@@ -1426,6 +1457,11 @@ namespace TaskbarWidgets
                 for (int t = 0; t < 200 && !again.Ready; t++) Pump(50);
                 again.Stop();
                 Check(again.FrameCount == 13 && fetches - before <= 13, "re-opening the pop-up reuses what's downloaded (" + (fetches - before) + " new fetches, only the broken tiles)");
+                again.Pause(true);
+                var rebuilt = new RadarView(39.799, -89.644, 500, 270);
+                var elsewhere = new RadarView(10, 10, 500, 270);
+                Check(rebuilt.Paused && !elsewhere.Paused, "the pop-up rebuilt with new data keeps a paused radar paused (a different place doesn't inherit it)");
+                rebuilt.Stop(); elsewhere.Stop();
                 {
                     // hours of radar refreshes: the oldest tiles go, a team logo still on screen stays
                     RadarCache.Clear();
@@ -1444,6 +1480,7 @@ namespace TaskbarWidgets
             }
             finally { RadarCache.FetchHook = orig; RadarCache.Clear(); }
 
+            if (!LiveTests) { Lines.Add("  (radar: the real servers skipped: " + LiveNote + ")"); return; }
             Group("radar: the real servers (one tile each)");
             var real = RadarCache.Frames();
             Check(real.Count >= 5, "RainViewer lists recent frames (" + real.Count + (real.Count > 0 ? ", newest " + real[real.Count - 1].Time.ToString("h:mm tt", CultureInfo.InvariantCulture) : "") + ")");
@@ -1453,12 +1490,14 @@ namespace TaskbarWidgets
         }
 
         /// <summary>One made-up ESPN scoreboard event (single-quoted JSON).</summary>
+        /// <summary>How many periods the made-up games have scored in (2 unless a test wants a long game).</summary>
+        public static int SportsPeriods = 2;
         public static string SportsEvent(string id, string state, string detail, string away, string awayScore, string home, string homeScore, DateTime startUtc, string situation = null, string extraTeam = "")
         {
             string start = startUtc.ToString("yyyy-MM-ddTHH:mm", CultureInfo.InvariantCulture) + "Z";
             Func<string, string, string, string, string> team = (abbr, score, ha, tid) =>
                 "{'homeAway': '" + ha + "', 'score': '" + score + "', 'curatedRank': {'current': " + (abbr == "TEX" ? "6" : "99") + "}, 'records': [{'summary': '7-2'}],"
-                + "'linescores': [{'value': 7}, {'value': 3}],"
+                + "'linescores': [" + string.Join(", ", Enumerable.Range(0, SportsPeriods).Select(i => i == 0 ? "{'value': 7}" : "{'value': 3}").ToArray()) + "],"
                 + "'team': {'id': '" + tid + "', 'abbreviation': '" + abbr + "', 'displayName': '" + abbr + " Team', 'shortDisplayName': '" + abbr + "', 'color': '0a2240',"
                 + "'logo': 'https://a.espncdn.com/i/teamlogos/ncaa/500/" + tid + ".png'" + extraTeam + "}}";
             int hid = 100 + Math.Abs(home.GetHashCode() % 800), aid = 100 + Math.Abs(away.GetHashCode() % 800) + 1000;
@@ -1470,6 +1509,12 @@ namespace TaskbarWidgets
         }
 
         public static object SportsBoard(params string[] events) { return J.Parse("{'events': [" + string.Join(",", events) + "]}"); }
+
+        /// <summary>Tests never contact other people's servers unless asked: set TASKBARWIDGETS_LIVE=1 for the few "real server" checks.</summary>
+        static bool LiveTests { get { return Environment.GetEnvironmentVariable("TASKBARWIDGETS_LIVE") == "1"; } }
+        const string LiveNote = "set TASKBARWIDGETS_LIVE=1 to run the checks against the real servers";
+
+        [System.Runtime.InteropServices.DllImport("kernel32.dll", EntryPoint = "GetOEMCP")] static extern uint GetOEMCPForTest();
 
         static void TestSports()
         {
@@ -1789,10 +1834,23 @@ namespace TaskbarWidgets
                 "{'balls': 2, 'strikes': 1, 'outs': 1, 'onFirst': true, 'onThird': true, 'lastPlay': {'text': 'Single to left'}}")), "mlb");
             ss.SetTestState(bbState); ss.Track("mlb:801", true); hs.UpdateNow(sw); hs.TogglePanel(sw);
             Check(FindAll<TextBlock>(hs.LastPanelRoot).Any(t => t.Text == "2-1  ·  1 out  ·  on 1st & 3rd"), "baseball card: count, outs, runners");
+            {
+                var b1 = SportsLogic.Parse(SportsBoard(SportsEvent("801", "in", "Top 5th", "MIL", "4", "TB", "1", nowUtc, "{'balls': 2, 'strikes': 1, 'outs': 1, 'onFirst': true}")), "mlb")[0];
+                var b2 = SportsLogic.Parse(SportsBoard(SportsEvent("801", "in", "Top 5th", "MIL", "4", "TB", "1", nowUtc, "{'balls': 3, 'strikes': 1, 'outs': 1, 'onFirst': true}")), "mlb")[0];
+                var b3 = SportsLogic.Parse(SportsBoard(SportsEvent("801", "in", "Top 5th", "MIL", "4", "TB", "1", nowUtc, "{'balls': 2, 'strikes': 1, 'outs': 1, 'onFirst': true, 'onSecond': true}")), "mlb")[0];
+                Check(b1.Signature != b2.Signature && b1.Signature != b3.Signature, "a new ball, or a runner moving, counts as a change (the open pop-up redraws)");
+            }
+            hs.ClosePanel(false);
+            var calledState = new SportsState();
+            calledState.Games["ncaaf"] = SportsLogic.Parse(SportsBoard(SportsEvent("702", "post", "Postponed", "AA", "0", "HH", "0", nowUtc).Replace("'state': 'post'", "'state': 'post', 'completed': false")), "ncaaf");
+            ss.SetTestState(calledState); ss.Track("ncaaf:702", true); hs.UpdateNow(sw); hs.TogglePanel(sw);
+            var calledCard = FindAll<Border>(hs.LastPanelRoot).FirstOrDefault(b => (b.Tag as string) == "card:ncaaf:702");
+            Check(calledCard != null && !FindAll<TextBlock>(calledCard).Any(t => t.Text == "0"), "a postponed game tracked in the pop-up shows no '0' scores");
             Check(Chrome.ScrollOf(hs.LastPanelRoot as FrameworkElement) != null && Chrome.ScrollOf(new Border()) == null && Chrome.ScrollOf(null) == null, "an open pop-up's scroll position can be kept when it refreshes");
             hs.ClosePanel(false);
             hs.Shutdown();
 
+            if (!LiveTests) { Lines.Add("  (sports: ESPN skipped: " + LiveNote + ")"); return; }
             Group("sports: ESPN for real (one league)");
             object real = null;
             try { real = Http.GetJson(SportsLeague.Find("nba").Url, 20000); } catch (Exception e) { Lines.Add("  (network: " + e.Message + ")"); }
@@ -1949,11 +2007,23 @@ namespace TaskbarWidgets
             Check(seeks.Count == 1 && Math.Abs(seeks[0] - 0.5 * 206.5) < 0.5 && Math.Abs(ph.State.PositionAt(DateTime.UtcNow) - 103.25) < 1, "letting go: one jump, to the middle (" + string.Join(",", seeks.Select(v => v.ToString("0.0"))) + ")");
             ph.SetTestState(live1()); hp.UpdateNow(ph);
             Check(Math.Abs(ph.State.PositionAt(DateTime.UtcNow) - 103.25) < 1, "a reading from just before the jump doesn't throw the playhead back");
+            for (int k = 0; k < 20; k++) Pump(100);   // two seconds of the song playing after the jump
+            double atPause = ph.State.PositionAt(DateTime.UtcNow);
+            var playPause = FindAll<Grid>(hp.LastPanelRoot).FirstOrDefault(g => (g.Tag as int?) == 1);
+            if (playPause != null) playPause.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left) { RoutedEvent = UIElement.MouseLeftButtonUpEvent });
+            var pausedReading = live1(); pausedReading.Playing = false; pausedReading.PositionSec = 95.5; ph.SetTestState(pausedReading); hp.UpdateNow(ph);
+            Check(playPause != null && !ph.State.Playing && Math.Abs(ph.State.PositionAt(DateTime.UtcNow) - atPause) < 1.0,
+                  "pausing soon after a jump: the playhead stays where the song stopped, not back at the jump (" + atPause.ToString("0.0") + " vs " + ph.State.PositionAt(DateTime.UtcNow).ToString("0.0") + ")");
+            ph.SetTestState(live1()); hp.UpdateNow(ph);
             var noSeek = live1(); noSeek.CanSeek = false; ph.SetTestState(noSeek); hp.UpdateNow(ph);
             hp.ClosePanel(false); hp.TogglePanel(ph);
             Check(!ph.SeekSlider.IsHitTestVisible && row().Visibility == Visibility.Visible, "Spotify won't take jumps: the playhead shows but can't be dragged");
             seeks.Clear(); ph.SeekTo(10);
             Check(seeks.Count == 0, "…and no jump is sent");
+            var canNow = live1(); canNow.CanSeek = true; ph.SetTestState(canNow); hp.UpdateNow(ph); Pump(400);
+            Check(ph.SeekSlider.IsHitTestVisible, "Spotify allows jumps again (the ad is over): the open pop-up's playhead works without a rebuild");
+            ph.SetTestState(noSeek); hp.UpdateNow(ph); Pump(400);
+            Check(!ph.SeekSlider.IsHitTestVisible, "…and stops being draggable when Spotify stops allowing it");
             var unknown = live1(); unknown.DurationSec = 0; ph.SetTestState(unknown); hp.UpdateNow(ph);
             Pump(400);
             Check(row() != null && row().Visibility == Visibility.Collapsed, "length not known: no playhead");
@@ -2082,6 +2152,8 @@ namespace TaskbarWidgets
                       && pick("US") == "Texas" && pick(null).StartsWith("Île") && pick("Narnia").StartsWith("Île") && WeatherSource.PickPlace(null, "TX") == null,
                       "place search: 'Paris, TX' is Paris, Texas (state codes understood), not Paris, France (" + pick("TX") + ")");
             }
+            Check(Wx.Visibility(400, "m", false) == "0.4 km" && Wx.Visibility(483, "m", true) == "0.3 mi" && Wx.Visibility(9000, "m", false) == "9 km" && Wx.Visibility(16093, "m", true) == "10 mi",
+                  "visibility: fog shows a decimal, not '0' (" + Wx.Visibility(400, "m", false) + ", " + Wx.Visibility(483, "m", true) + ")");
             Check(Wx.Visibility(30600, "m", false) == "31 km" && Wx.Visibility(30600, "m", true) == "19 mi" && Wx.Visibility(100393.704, "ft", true) == "19 mi"
                   && Wx.Visibility(100393.704, "ft", false) == "31 km" && Wx.Visibility(null, "ft", true) == "–" && Wx.Visibility(16093, null, true) == "10 mi",
                   "visibility: Open-Meteo sends feet in °F / mph mode, metres otherwise (" + Wx.Visibility(100393.704, "ft", true) + ")");
@@ -2912,6 +2984,7 @@ namespace TaskbarWidgets
             Check(EnsoLogic.Phase(0.7) == "El Niño" && EnsoLogic.Phase(-0.7) == "La Niña" && EnsoLogic.Phase(0.2) == "Neutral"
                   && EnsoLogic.Color(1) == EnsoLogic.Warm && EnsoLogic.Color(-1) == EnsoLogic.Cool && EnsoLogic.Color(0) == Theme.Dim, "phase and colour: warm orange, cool blue, grey");
             Check(EnsoLogic.AnomText(3.3, true) == "+3.3 °C (+5.9 °F)" && EnsoLogic.AnomText(-0.6, false) == "−0.6 °C", "anomaly text, with °F for Fahrenheit users");
+            Check(EnsoLogic.AnomText(-0.04, false) == "+0.0 °C" && EnsoLogic.AnomText(-0.04, true) == "+0.0 °C (+0.0 °F)" && EnsoLogic.AnomText(-0.06, false) == "−0.1 °C", "a tiny negative anomaly reads +0.0, never '−0.0'");
             Check(EnsoLogic.SeasonText("ASO 2026") == "Aug–Oct 2026" && EnsoLogic.SeasonText("DJF 2027") == "Dec–Feb 2027" && EnsoLogic.SeasonText("XYZ") == "XYZ", "ONI season in words");
 
             var info = new EnsoInfo { Weeks = weeks, OniSeason = "ASO 2026", Oni = 2.46, Status = "El Niño Advisory", Synopsis = "El Niño continues to strengthen." };
@@ -2936,6 +3009,7 @@ namespace TaskbarWidgets
             Check(!new WeatherOcean().Segs(st).Any(x => (x.Text ?? "").Contains("Niño")), "…not there without data");
             NoThrow("the whole weather pop-up with El Niño data", delegate { var full = CannedWeather(true); full.Enso = info; WeatherPanel.Build(new PanelBuilder(500), full); });
 
+            if (!LiveTests) { Lines.Add("  (El Niño: NOAA skipped: " + LiveNote + ")"); return; }
             Group("El Niño: NOAA right now (live)");
             EnsoInfo live = null;
             NoThrow("download", delegate { live = EnsoLogic.Fetch(); });
@@ -3271,6 +3345,17 @@ namespace TaskbarWidgets
             });
             Check(builds == 0, "…the same pop-up stays open (no flicker)");
             {
+                Func<string> gpuLine = () => FindAll<TextBlock>(h.LastPanelRoot).Select(t => t.Text).FirstOrDefault(t => t.Contains("VRAM")) ?? "";
+                Check(gpuLine().Contains("3.0 GB of 8.0 GB VRAM") || gpuLine().Contains("of 8"), "GPU memory line: used of total (" + gpuLine() + ")");
+                src.SetTestState(mk(37, 61, 12.5 * 1048576, 3.2 * 1048576, null), new SysGpu { Usage = 64, VramUsed = 7UL << 30, VramTotal = 4UL << 30, Hist = new double[] { 10, 64 } });
+                src.Panel.Update();
+                Check(gpuLine().Contains("VRAM used") && !gpuLine().Contains("of 4"), "a total smaller than what's used is ignored, not shown as '7 GB of 4 GB' (" + gpuLine() + ")");
+                var shown = FindAll<TextBlock>(h.LastPanelRoot).First(t => t.Text.EndsWith("%")).Text;
+                src.SetTestState(mk(37, 61, 12.5 * 1048576, 3.2 * 1048576, null), new SysGpu { Usage = 64, VramUsed = 3UL << 30, VramTotal = 8UL << 30, TempC = 58, Hist = new double[] { 10, 64 } });
+                src.Panel.Update(); src.Panel.Update();
+                Check(gpuLine().Contains("of 8"), "a new reading shows (and asking twice for the same reading is harmless)");
+            }
+            {
                 // drive sizes are read off the UI thread: "reading…" at first, then the real numbers (never a frozen bar)
                 var sw = System.Diagnostics.Stopwatch.StartNew();
                 var pbD = new PanelBuilder(Host.PanelWidth);
@@ -3502,7 +3587,7 @@ namespace TaskbarWidgets
 
             var applied = new List<string>();
             var gate = new System.Threading.ManualResetEvent(false);
-            var cmd = new VolumeCommander(delegate(float? l, bool? m) { gate.WaitOne(2000); lock (applied) applied.Add((l.HasValue ? l.Value.ToString("0.00") : "-") + "/" + (m.HasValue ? m.Value.ToString() : "-")); });
+            var cmd = new VolumeCommander(delegate(float? l, bool? m) { gate.WaitOne(2000); lock (applied) applied.Add((l.HasValue ? l.Value.ToString("0.00", CultureInfo.InvariantCulture) : "-") + "/" + (m.HasValue ? m.Value.ToString() : "-")); });
             for (int i = 1; i <= 50; i++) cmd.Request(i / 50f, null);   // a fast drag: 50 changes while the first is still in flight
             cmd.Request(null, true);
             gate.Set();
@@ -3515,7 +3600,7 @@ namespace TaskbarWidgets
             var vol = new AppVolumeReading { Found = true, Level = 0.5f, Muted = false };
             var sets = new List<string>();
             sp2.ReadVolumeFn = delegate(string n) { return vol; };
-            sp2.SetVolumeFn = delegate(string n, float? l, bool? m) { lock (sets) sets.Add((l.HasValue ? l.Value.ToString("0.00") : "-") + "/" + (m.HasValue ? m.Value.ToString() : "-")); return true; };
+            sp2.SetVolumeFn = delegate(string n, float? l, bool? m) { lock (sets) sets.Add((l.HasValue ? l.Value.ToString("0.00", CultureInfo.InvariantCulture) : "-") + "/" + (m.HasValue ? m.Value.ToString() : "-")); return true; };
             sp2.SetTestState(new SpotifyState { Present = true, Playing = true, Title = "Song" });
             h2.UpdateNow(sp2);
             sp2.ReadVolume();
@@ -3939,6 +4024,17 @@ namespace TaskbarWidgets
 
         /// <summary>Replays a real mix-up: an old build on one PC wrote the old format over the shared file, wiping the
         /// other PC's profile. The other PC's own backup must still hold its layout afterwards.</summary>
+        /// <summary>A parsed config with one profile (and its machine entries) taken out, for building the file an out-of-date sync would hand back.</summary>
+        static object RemoveProfile(object parsed, string profile)
+        {
+            var root = parsed as Dictionary<string, object>;
+            var profs = root != null && root.ContainsKey("profiles") ? root["profiles"] as Dictionary<string, object> : null;
+            if (profs != null) profs.Remove(profile);
+            var machs = root != null && root.ContainsKey("machines") ? root["machines"] as Dictionary<string, object> : null;
+            if (machs != null) machs.Remove(profile);
+            return root;
+        }
+
         static void TestConfigBackups()
         {
             Group("config backups");
@@ -4005,6 +4101,132 @@ namespace TaskbarWidgets
                 new Config(f, "DESK").Save();
                 Check(count("config.json.before-*.bak") == Config.BeforeBackupsKept && Directory.GetFiles(tmp, "config.json.before-*.bak").Any(n => !n.Contains("2020")),
                     "only the last " + Config.BeforeBackupsKept + " before-copies are kept, the newest among them");
+
+                // two PCs on one profile: a rename on one, and entries that only exist because something looked at them
+                {
+                    string rd = Path.Combine(tmp, "renamemerge"); Directory.CreateDirectory(rd);
+                    string rf = Path.Combine(rd, "config.json");
+                    var ra = new Config(rf, "ONE");
+                    ra.Set("layout", "section:a", "x", 1); ra.Save();
+                    var rb = new Config(rf, "TWO");
+                    rb.SwitchProfile("ONE"); rb.Save();
+                    rb.Set("layout", "section:a", "x", 7); rb.Save();               // TWO moves it...
+                    string newName = "Renamed";
+                    Check(ra.RenameProfile("ONE", newName), "ONE renames the shared profile");
+                    ra.Save();                                                      // ...and ONE, not having seen that, saves under the new name
+                    var rafter = J.Parse(File.ReadAllText(rf));
+                    Check(J.Num(rafter, "profiles", newName, "layout", "section:a", "x") == 7, "a rename here doesn't throw away what the other PC moved meanwhile (" + J.Num(rafter, "profiles", newName, "layout", "section:a", "x") + ")");
+                    var rc = new Config(rf, "ONE"); rc.Get("layout", "w:looked-at", "pos");   // just looking creates an empty entry
+                    var rd2 = new Config(rf, "TWO");
+                    rd2.Set("layout", "w:looked-at", "enabled", false); rd2.Save();
+                    rc.Save();
+                    Check(J.Parse(File.ReadAllText(rf)) != null && Convert.ToString(J.Get(J.Parse(File.ReadAllText(rf)), "profiles", rc.Profile, "layout", "w:looked-at", "enabled")) == "False",
+                          "an entry that exists here only because it was looked at doesn't undo the other PC's change");
+                }
+
+                // a file that is cut off half-way (a sync in progress) is looked at again before it is written over, and kept if it stays that way
+                {
+                    string tdir = Path.Combine(tmp, "truncated"); Directory.CreateDirectory(tdir);
+                    string tf = Path.Combine(tdir, "config.json");
+                    var ta = new Config(tf, "ONE"); ta.Set("layout", "section:a", "x", 1); ta.Save();
+                    ta = new Config(tf, "ONE");
+                    string whole = File.ReadAllText(tf);
+                    File.WriteAllText(tf, whole.Substring(0, whole.Length / 2));
+                    ta.Set("layout", "section:a", "x", 2); ta.Save();
+                    Check(!ta.LastSaveOk || Directory.GetFiles(tdir, "config.json.before-*.bak").Length == 0, "a half-written file isn't written over at once (the save waits and tries again)");
+                    File.WriteAllText(tf, whole);   // the sync finishes
+                    System.Threading.Thread.Sleep(1200);
+                    Check(Math.Abs((J.Num(J.Parse(File.ReadAllText(tf)), "profiles", "ONE", "layout", "section:a", "x") ?? 0) - 2) < 0.001, "…and once the whole file is there, the change is saved on top of it");
+                }
+
+                // the save at quit finds the file still cut off: it is written (nothing runs later), and a copy of the broken one is kept
+                {
+                    string qdir = Path.Combine(tmp, "quitcut"); Directory.CreateDirectory(qdir);
+                    string qf = Path.Combine(qdir, "config.json");
+                    var qa = new Config(qf, "ONE"); qa.Set("layout", "section:a", "x", 1); qa.Save();
+                    qa = new Config(qf, "ONE");
+                    string qwhole = File.ReadAllText(qf);
+                    File.WriteAllText(qf, qwhole.Substring(0, qwhole.Length / 2));
+                    qa.Set("layout", "section:a", "x", 2); qa.SaveFinal();
+                    Check(Math.Abs((J.Num(J.Parse(File.ReadAllText(qf)), "profiles", "ONE", "layout", "section:a", "x") ?? 0) - 2) < 0.001 && Directory.GetFiles(qdir, "config.json.before-*.bak").Length == 1,
+                          "the save at quit over a file that is still cut off writes, and keeps a copy of what was there");
+                }
+
+                // OneDrive hands this PC an older file that lacks the other PC's profile: the save that drops it keeps what was known
+                {
+                    string dd = Path.Combine(tmp, "dropped"); Directory.CreateDirectory(dd);
+                    string df = Path.Combine(dd, "config.json");
+                    var da = new Config(df, "ONE"); da.Set("layout", "section:a", "x", 1); da.Save();
+                    var dbb = new Config(df, "TWO"); dbb.Set("layout", "section:a", "x", 2); dbb.Save();
+                    da = new Config(df, "ONE");                                             // ONE starts again: it finds its profile and knows TWO's
+                    da.Set("layout", "section:a", "x", 3); da.Save();
+                    string stripped = J.Write(RemoveProfile(J.Parse(File.ReadAllText(df)), "TWO"));
+                    File.WriteAllText(df, stripped);                                         // the file ONE gets back is missing TWO
+                    da.Set("layout", "section:a", "x", 4); da.Save();
+                    var befores = Directory.GetFiles(dd, "config.json.before-*.bak");
+                    Check(befores.Length == 1 && J.Num(J.Parse(File.ReadAllText(befores[0])), "profiles", "TWO", "layout", "section:a", "x") == 2,
+                          "a save that drops the other PC's profile first keeps a copy that still has it (" + befores.Length + " copies)");
+                    Check(J.Num(J.Parse(File.ReadAllText(da.BackupPath)), "profiles", "TWO", "layout", "section:a", "x") == 2, "…and doesn't replace this PC's last good copy with the version without it");
+                }
+
+                // a profile with nothing in it (just made, or emptied elsewhere) never becomes the "last good" copy
+                {
+                    string ed = Path.Combine(tmp, "emptylayout"); Directory.CreateDirectory(ed);
+                    string ef2 = Path.Combine(ed, "config.json");
+                    File.WriteAllText(ef2, "{\"profiles\": {\"EMP\": {\"layout\": {}}}, \"machines\": {\"EMP\": {\"profile\": \"EMP\"}}}");
+                    var em = new Config(ef2, "EMP");
+                    File.WriteAllText(em.BackupPath, "{\"good\": true}");
+                    em.Set("settings", "weather", "place", "Somewhere");   // something changed, so a save has a reason to back up
+                    em.Save();
+                    Check(File.ReadAllText(em.BackupPath) == "{\"good\": true}", "an empty layout doesn't replace the last good backup");
+                }
+
+                // switching this PC to a profile another PC has been editing takes that PC's latest, not an older copy
+                {
+                    string sw = Path.Combine(tmp, "switch");
+                    Directory.CreateDirectory(sw);
+                    string sf2 = Path.Combine(sw, "config.json");
+                    var p1 = new Config(sf2, "ONE");
+                    p1.Set("layout", "section:a", "x", 1); p1.Save();
+                    var p2 = new Config(sf2, "TWO");
+                    p2.Save();
+                    p1.Set("layout", "section:a", "x", 5); p1.Save();   // ONE moves things after TWO has read the file
+                    Check(p2.SwitchProfile("ONE"), "TWO switches to ONE's profile");
+                    p2.Save();
+                    var after = J.Parse(File.ReadAllText(sf2));
+                    Check(J.Num(after, "profiles", "ONE", "layout", "section:a", "x") == 5 && p2.GetNum("layout", "section:a", "x") == 5,
+                          "…and gets ONE's latest layout; the older copy TWO had doesn't go back over it (" + J.Num(after, "profiles", "ONE", "layout", "section:a", "x") + ")");
+                    p2.Set("layout", "section:a", "x", 9); p2.Save();
+                    p1.Save();
+                    Check(J.Num(J.Parse(File.ReadAllText(sf2)), "profiles", "ONE", "layout", "section:a", "x") == 9, "two PCs on one profile still merge as before (the other's move is kept)");
+                }
+
+                // the file is held (OneDrive, antivirus) while another PC's changes are in it: no blind write over it
+                {
+                    var bz = new Config(f, "DESK");
+                    bz.Set("layout", "section:a", "x", 321);
+                    string before = File.ReadAllText(f);
+                    using (new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.None))
+                    {
+                        bz.Save();
+                        Check(!bz.LastSaveOk, "a held file: the save says it didn't happen");
+                    }
+                    Check(File.ReadAllText(f) == before, "…and nothing was written over what the other PC saved");
+                    System.Threading.Thread.Sleep(1200);   // the retry that was queued
+                    Check(File.ReadAllText(f) != before && Math.Abs((J.Num(J.Parse(File.ReadAllText(f)), "profiles", "DESK", "layout", "section:a", "x") ?? 0) - 321) < 0.001, "…and once it's free, the retry saves it");
+                }
+
+                // quitting while the file is empty: nothing runs afterwards to try again, so the final save writes
+                {
+                    string ef = Path.Combine(tmp, "empty"); Directory.CreateDirectory(ef);
+                    string efile = Path.Combine(ef, "config.json");
+                    var ec = new Config(efile, "DESK");
+                    ec.Set("layout", "section:a", "x", 77); ec.Save();
+                    File.WriteAllText(efile, "");
+                    ec.Set("layout", "section:a", "x", 78);
+                    ec.SaveFinal();
+                    Check(Math.Abs((J.Num(J.Parse(File.ReadAllText(efile)), "profiles", "DESK", "layout", "section:a", "x") ?? 0) - 78) < 0.001, "the save at quit is written even when the file is empty");
+                }
 
                 string tmp2 = Path.Combine(tmp, "ro");
                 Directory.CreateDirectory(tmp2);
@@ -4169,6 +4391,34 @@ namespace TaskbarWidgets
                       + answered + " answered, " + stuck + " timed out, " + sw.ElapsedMilliseconds + " ms)");
             }
             {
+                // a page that never ends (a stream, a huge file): the read stops at the limit instead of filling memory
+                var endless = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+                endless.Start();
+                int eport = ((System.Net.IPEndPoint)endless.LocalEndpoint).Port;
+                new System.Threading.Thread(delegate()
+                {
+                    try
+                    {
+                        using (var c = endless.AcceptTcpClient())
+                        {
+                            var ns = c.GetStream();
+                            var rq = new byte[4096]; ns.Read(rq, 0, rq.Length);
+                            var head = Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\n");
+                            ns.Write(head, 0, head.Length);
+                            var chunk = Encoding.ASCII.GetBytes(new string('a', 8192));
+                            while (true) ns.Write(chunk, 0, chunk.Length);
+                        }
+                    }
+                    catch { }
+                }) { IsBackground = true }.Start();
+                var esw = System.Diagnostics.Stopwatch.StartNew();
+                string endlessText = null;
+                try { endlessText = Http.GetString("http://127.0.0.1:" + eport + "/", 1500, 200000); } catch (Exception e) { endlessText = "error: " + e.Message; }
+                endless.Stop();
+                Check(endlessText != null && endlessText.Length >= 200000 && endlessText.Length < 400000 && esw.ElapsedMilliseconds < 10000,
+                      "a page that never ends is cut at the limit, quickly (" + (endlessText == null ? 0 : endlessText.Length) + " characters, " + esw.ElapsedMilliseconds + " ms)");
+            }
+            {
                 // weeks of running with an error that keeps coming back: the log is trimmed while running, not only at startup
                 string was = Log.CurrentFile;
                 string big = Path.Combine(Path.GetTempPath(), "tbw-selftest-log-" + Guid.NewGuid().ToString("N") + ".log");
@@ -4318,13 +4568,20 @@ namespace TaskbarWidgets
                       "weather somewhere else: the pop-up says its times are that place's");
             }
             {
-                var oem = Encoding.GetEncoding(CultureInfo.CurrentCulture.TextInfo.OEMCodePage);
+                int oemPage = (int)GetOEMCPForTest();   // Windows' console code page, whatever the region format
+                var oem = Encoding.GetEncoding(oemPage);
                 Check(CustomLogic.DecodeOutput(Encoding.UTF8.GetBytes("café 21°")) == "café 21°" && CustomLogic.DecodeOutput(oem.GetBytes("café")) == "café"
                       && CustomLogic.DecodeOutput(new byte[0]) == "" && CustomLogic.DecodeOutput(Encoding.ASCII.GetBytes("42")) == "42",
-                      "command output: UTF-8 or the console code page (cp" + CultureInfo.CurrentCulture.TextInfo.OEMCodePage + "), accents kept either way");
+                      "command output: UTF-8 or the console code page (cp" + oemPage + "), accents kept either way");
                 string echoed = null;
                 try { echoed = CustomLogic.RunCommand("echo café"); } catch (Exception e) { echoed = "error: " + e.Message; }
                 Check(echoed == "café", "a real 'echo café' through cmd comes back as café (" + echoed + ")");
+                string echoed2 = null;
+                try { echoed2 = CustomLogic.RunCommand("echo voilà"); } catch (Exception e) { echoed2 = "error: " + e.Message; }
+                Check(echoed2 == "voilà", "a word ending in à keeps its last byte (it is 0xA0, which Trim() would strip) (" + echoed2 + ")");
+                string quoted = null;
+                try { quoted = CustomLogic.RunCommand("\"" + Environment.GetEnvironmentVariable("ComSpec") + "\" /c echo \"a b\""); } catch (Exception e) { quoted = "error: " + e.Message; }
+                Check(quoted == "\"a b\"", "a command that starts with a quoted path and has more quotes runs (" + quoted + ")");
             }
             Check(Http.CharsetOf("text/plain; charset=windows-1252").CodePage == 1252 && Http.CharsetOf("application/json").CodePage == 65001
                   && Http.CharsetOf("text/html; charset=\"ISO-8859-1\"").CodePage == 28591 && Http.CharsetOf("text/plain; charset=nonsense").CodePage == 65001 && Http.CharsetOf(null).CodePage == 65001 && Http.CharsetOf("application/geo+json; charset=ISO-8859-1").CodePage == 65001,
@@ -4409,6 +4666,31 @@ namespace TaskbarWidgets
             {
                 var st = CustomDef.Starter(k);
                 Check(st.Kind == k && st.Id.Length > 0 && st.Name.Length > 0 && (k == CustomDef.Web || k == CustomDef.Command_ || st.Problem() == null), "starter for a " + k + " widget");
+            }
+
+            {
+                // a save that can't reach config.json says so on the My widgets list (it used to say nothing there)
+                string cd = Path.Combine(Path.GetTempPath(), "tw-custsave-" + Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(cd);
+                string cp = Path.Combine(cd, "config.json");
+                try
+                {
+                    var ccfg = new Config(cp, "TESTPC");
+                    ccfg.Save();
+                    var chost = new Host(ccfg, true, new Widget[0]) { AutoSchedule = false };
+                    chost.Start();
+                    chost.SaveCustom(new CustomDef { Id = "t1", Name = "T", Kind = CustomDef.Text_, Text = "hi" });
+                    var cview = new SettingsView(chost);
+                    cview.Show(SettingsView.Custom);
+                    File.SetAttributes(cp, FileAttributes.ReadOnly);
+                    cview.Duplicate("t1");
+                    Check(cview.StatusText.Contains("couldn't be written"), "duplicating while config.json can't be written: the list warns (" + cview.StatusText + ")");
+                    cview.Delete("t1");
+                    Check(cview.StatusText.Contains("couldn't be written"), "…and deleting too");
+                    File.SetAttributes(cp, FileAttributes.Normal);
+                    chost.Shutdown();
+                }
+                finally { try { File.SetAttributes(cp, FileAttributes.Normal); Directory.Delete(cd, true); } catch { } }
             }
 
             var oldFetch = CustomLogic.FetchHook; var oldCmd = CustomLogic.CommandHook;
@@ -5077,6 +5359,37 @@ namespace TaskbarWidgets
                         spotify.Refresh();
                         Pump(300);
                         SaveBar(h, Path.Combine(outDir, "test-bar-paused.png"));
+                    }
+                    var sports = h.Widgets.OfType<SportsGames>().FirstOrDefault();
+                    if (sports != null)
+                    {
+                        // made-up games (no network, no logos) so the sports pop-up can be looked at: a live football game
+                        // tracked on the bar, a baseball game, one coming up, a final and a postponed one
+                        var oldImg = RadarCache.FetchHook;
+                        RadarCache.FetchHook = delegate(string url) { return null; };
+                        try
+                        {
+                            DateTime nu = DateTime.UtcNow;
+                            string sit = "{'downDistanceText': '3rd & 4 at UK 8', 'possession': '__POS__', 'isRedZone': true,"
+                                + "'lastPlay': {'text': 'Pass complete to the 8', 'probability': {'homeWinPercentage': 0.66}}}";
+                            var sst = new SportsState();
+                            sst.Games["ncaaf"] = SportsLogic.Parse(SportsBoard(
+                                SportsEvent("401", "in", "3:20 - 2nd", "TEX", "10", "LSU", "14", nu.AddHours(-1), sit),
+                                SportsEvent("402", "pre", "7:30 PM", "UK", "0", "FLA", "0", nu.AddHours(2)),
+                                SportsEvent("403", "post", "Final", "AA", "21", "HH", "17", nu.AddHours(-5)).Replace("'state': 'post'", "'state': 'post', 'completed': true"),
+                                SportsEvent("404", "post", "Postponed", "BB", "0", "CC", "0", nu.AddHours(-2)).Replace("'state': 'post'", "'state': 'post', 'completed': false")), "ncaaf");
+                            SportsPeriods = 9;
+                            sst.Games["mlb"] = SportsLogic.Parse(SportsBoard(SportsEvent("801", "in", "Top 5th", "Arizona Diamondbacks", "4", "Tampa Bay Rays", "1", nu,
+                                "{'balls': 2, 'strikes': 1, 'outs': 1, 'onFirst': true, 'onThird': true, 'lastPlay': {'text': 'Single to left'}}")), "mlb");
+                            var ssrc = SportsSource.For(h);
+                            SportsPeriods = 2;
+                            ssrc.SetTestState(sst);
+                            ssrc.Track("ncaaf:401", true); ssrc.Track("mlb:801", true);
+                            h.UpdateNow(sports);
+                            SavePanel(h, sports, Path.Combine(outDir, "test-panel-sports.png"));
+                            SaveBar(h, Path.Combine(outDir, "test-bar-sports.png"));
+                        }
+                        finally { RadarCache.FetchHook = oldImg; }
                     }
                     h.ShowMenu(spotify != null ? (Widget)spotify : h.Widgets[0]);
                     if (h.LastMenuRoot != null) SavePng(h.LastMenuRoot, Path.Combine(outDir, "test-menu.png"), Theme.B("#101010"));

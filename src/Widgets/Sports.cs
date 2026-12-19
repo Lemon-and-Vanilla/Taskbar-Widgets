@@ -97,7 +97,7 @@ namespace TaskbarWidgets.Widgets
         /// <summary>What's on screen: when this changes, the bar / pop-up are redrawn.</summary>
         public string Signature
         {
-            get { return Key + "|" + State + "|" + Detail + "|" + Away.Score + "-" + Home.Score + "|" + Situation + "|" + YardLine + "|" + Possession + "|" + LastPlay + "|" + (HomeWin == null ? "" : HomeWin.Value.ToString("0.00", CultureInfo.InvariantCulture)); }
+            get { return Key + "|" + State + "|" + Detail + "|" + Away.Score + "-" + Home.Score + "|" + Situation + "|" + YardLine + "|" + Possession + "|" + LastPlay + "|" + Balls + "." + Strikes + "." + Outs + (OnFirst ? "1" : "-") + (OnSecond ? "2" : "-") + (OnThird ? "3" : "-") + "|" + (HomeWin == null ? "" : HomeWin.Value.ToString("0.00", CultureInfo.InvariantCulture)); }
         }
     }
 
@@ -544,7 +544,7 @@ namespace TaskbarWidgets.Widgets
             l.Remove(key);
             if (on) l.Add(key);
             cfg.Set("settings", "sports", "leagues", l.OrderBy(SportsLeague.IndexOf).Cast<object>().ToList());
-            cfg.Save();
+            cfg.SaveSoon();
             if (on) Poke(key);
         }
 
@@ -576,7 +576,7 @@ namespace TaskbarWidgets.Widgets
             foreach (var kv in t.OrderBy(k => k.Value).Skip(Math.Max(0, t.Count - SportsTracking.MaxTracked)))   // newest kept
                 d[kv.Key] = kv.Value.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture);
             cfg.Set("settings", "sports", "tracked", d);
-            cfg.Save();
+            cfg.SaveSoon();
         }
 
         public bool IsTracked(string key) { return key != null && Tracked.ContainsKey(key); }
@@ -657,7 +657,7 @@ namespace TaskbarWidgets.Widgets
             else copy.Remove(key);
             foreach (string stale in copy.Keys.Where(k => !l.Contains(k)).ToList()) copy.Remove(stale);
             cfg.Set("settings", "sports", "teamNames", copy);
-            cfg.Save();
+            cfg.SaveSoon();
             if (on) Poke(league);
         }
 
@@ -666,7 +666,7 @@ namespace TaskbarWidgets.Widgets
             var l = Teams;
             if (!l.Remove(teamKey)) return;
             cfg.Set("settings", "sports", "teams", l.Cast<object>().ToList());
-            cfg.Save();
+            cfg.SaveSoon();
         }
 
         // ---- what's on the bar ----
@@ -1219,7 +1219,7 @@ namespace TaskbarWidgets.Widgets
             int firstLine = Math.Max(0, lines - 10);
             string det = (g.Detail ?? "") + " " + (g.LongDetail ?? "");
             bool shootout = det.IndexOf("SO", StringComparison.Ordinal) >= 0 || det.IndexOf("shootout", StringComparison.OrdinalIgnoreCase) >= 0;
-            bool showLines = lines > 0 && !g.Pre;
+            bool showLines = lines > 0 && !g.Pre && !g.Called;
             lines -= firstLine;
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -1255,6 +1255,9 @@ namespace TaskbarWidgets.Widgets
                 if (t.Rank != null) { var rk = Lumen.Text(t.Rank.ToString(), Lumen.Muted, 8); rk.Margin = new Thickness(0, 0, 4, 0); nameRow.Children.Add(rk); }
                 var nm = Lumen.Text(t.Name.Length > 0 ? t.Name : t.Abbr, ahead ? Lumen.Ink : Lumen.Muted, 10, true);
                 nm.TextTrimming = TextTrimming.CharacterEllipsis;
+                // a row in a StackPanel never trims by itself: leave room for the logo, the inning columns, the score, the rank,
+                // the ball and the star, or a long name ("Arizona Diamondbacks") runs over a 9-inning line score
+                nm.MaxWidth = Math.Max(60, 436 - 36 - 42 - (showLines ? lines * 20 : 0) - 70);
                 nameRow.Children.Add(nm);
                 if (g.Possession != null && g.Possession == t.Id && g.Live)
                 {
@@ -1282,7 +1285,7 @@ namespace TaskbarWidgets.Widgets
                         Grid.SetRow(cell, r); Grid.SetColumn(cell, 2 + i); grid.Children.Add(cell);
                     }
                 }
-                var sc = Lumen.Text(g.Pre ? "" : (t.Score.Length > 0 ? t.Score : "0"), Src.JustScored(g, t, FlashSeconds) ? Lumen.Warning : ahead ? Lumen.Ink : Lumen.Muted, 16, true);
+                var sc = Lumen.Text(g.Pre || g.Called ? "" : (t.Score.Length > 0 ? t.Score : "0"), Src.JustScored(g, t, FlashSeconds) ? Lumen.Warning : ahead ? Lumen.Ink : Lumen.Muted, 16, true);
                 sc.HorizontalAlignment = HorizontalAlignment.Right;
                 Grid.SetRow(sc, r); Grid.SetColumn(sc, scoreCol); grid.Children.Add(sc);
                 r++;

@@ -7,7 +7,8 @@ taskbars docked to the side.
 
 ## Using it
 
-- **Start it:** double-click `TaskbarWidgets.exe`. Only one copy runs at a time.
+- **Start it:** double-click `TaskbarWidgets.exe`, or type "Taskbar Widgets" in Start (the installed
+  copy adds that Start menu shortcut itself). Only one copy runs at a time.
 - **Click** a widget for its pop-up. Click it again, press ✕, or click anywhere else to close.
 - **Drag** a widget along the taskbar to move it, or onto another monitor's taskbar. It
   remembers the spot. Widgets joined by a separator stay joined when one changes size.
@@ -34,6 +35,13 @@ and a laptop can look different.
 - The Canvas link is kept per PC, because Windows encrypts it for the PC it was entered on.
   Set up Canvas once on each PC.
 - Discord's mute and deafen keybinds are kept per PC too, since each PC's Discord has its own.
+- **Both PCs should run the same build.** An older build on one PC writes the old one-layout format
+  into the shared file, which removes every PC's profile, and the next PC to start would make itself a
+  fresh, empty layout.
+- **Backups** (next to `config.json`, never committed): each PC keeps its last good copy as
+  `config.json.<PC>.bak` plus one per day for the last 3 days, and a `config.json.before-<date>.bak`
+  is kept before the app converts an old-format file or drops another PC's layout (the last 5).
+  To undo a mix-up, quit the widgets, copy the backup over `config.json`, and start them again.
 - Both PCs can run at the same time: saving on one keeps what the other saved. A widget added
   under My widgets on one PC shows up on the other the next time the app starts there.
 

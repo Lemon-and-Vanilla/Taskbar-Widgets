@@ -318,9 +318,17 @@ namespace TaskbarWidgets.Widgets
             // GG's own server uses its own certificate; this request only ever goes to 127.0.0.1
             if (req.RequestUri.Scheme == "https") req.ServerCertificateValidationCallback = delegate { return true; };
             if (method == "PUT") req.ContentLength = 0;
-            using (var resp = (HttpWebResponse)req.GetResponse())
-            using (var r = new StreamReader(resp.GetResponseStream()))
-                return r.ReadToEnd();
+            try
+            {
+                using (var resp = (HttpWebResponse)req.GetResponse())
+                using (var r = new StreamReader(resp.GetResponseStream()))
+                    return r.ReadToEnd();
+            }
+            catch (WebException e)
+            {
+                if (e.Response != null) e.Response.Close();   // an error reply holds its connection until closed (only 12 are allowed)
+                throw;
+            }
         }
 
         /// <summary>Read Sonar at most about once a second (several widgets call this).</summary>

@@ -226,7 +226,7 @@ namespace TaskbarWidgets.Widgets
 
         // ---- settings (config.json, "settings" > "discord") ----
         object Cfg(string key) { return Host.Config.Get("settings", "discord", key); }
-        void SetCfg(string key, object v) { Host.Config.Set("settings", "discord", key, v); Host.Config.Save(); }
+        void SetCfg(string key, object v) { Host.Config.Set("settings", "discord", key, v); Host.Config.SaveSoon(); }
         /// <summary>Both icons' state, saved once, off the UI thread (a click shouldn't wait on OneDrive's copy of the file).</summary>
         void SetMuteState(bool muted, bool deafened)
         {

@@ -180,6 +180,7 @@ namespace TaskbarWidgets.Widgets
         public static TimeSpan GpuRetryDelay(int failures) { return TimeSpan.FromMinutes(Math.Min(30, 1 << Math.Min(Math.Max(failures, 1) - 1, 5))); }
         double? tempC;
         bool noNvidiaTool;
+        int tempErrors;
 
         public string CpuName, GpuName;
         public ulong? GpuVramFromRegistry;
@@ -308,6 +309,8 @@ namespace TaskbarWidgets.Widgets
                      || d.Contains("vethernet") || d.Contains("loopback") || d.Contains("pseudo"));
         }
 
+        List<NetworkInterface> netAdapters;
+        long netListedTicks;
         void SampleNetwork(SysFast s, long now)
         {
             var current = new Dictionary<string, long[]>();
@@ -315,9 +318,14 @@ namespace TaskbarWidgets.Widgets
             long busiestTotal = -1;
             try
             {
-                foreach (var n in NetworkInterface.GetAllNetworkInterfaces())
+                // listing the adapters costs about 7 ms, reading one's counters 0.05 ms: list them every 15 seconds, read every second
+                if (netAdapters == null || now - netListedTicks > TimeSpan.TicksPerSecond * 15)
                 {
-                    if (!CountsAsNetwork(n)) continue;
+                    netAdapters = NetworkInterface.GetAllNetworkInterfaces().Where(CountsAsNetwork).ToList();
+                    netListedTicks = now;
+                }
+                foreach (var n in netAdapters)
+                {
                     try
                     {
                         var st = n.GetIPStatistics();
@@ -325,7 +333,7 @@ namespace TaskbarWidgets.Widgets
                         long total = st.BytesReceived + st.BytesSent;
                         if (total > busiestTotal) { busiestTotal = total; busiest = n.Description; }
                     }
-                    catch { /* adapter went away while we read it */ }
+                    catch { netAdapters = null; /* adapter went away while we read it: list them again next time */ }
                 }
             }
             catch (Exception e) { Log.Error("system: network", e); return; }
@@ -447,10 +455,11 @@ namespace TaskbarWidgets.Widgets
                     if (!p.WaitForExit(3000)) { try { p.Kill(); } catch { } return null; }
                     string first = (read.Result ?? "").Split('\n').Select(x => x.Trim()).FirstOrDefault(x => x.Length > 0);
                     double t;
+                    tempErrors = 0;
                     return first != null && double.TryParse(first, NumberStyles.Float, CultureInfo.InvariantCulture, out t) && t > 0 && t < 150 ? t : (double?)null;
                 }
             }
-            catch { noNvidiaTool = true; return null; }
+            catch { if (++tempErrors >= 5) noNvidiaTool = true; return null; }   // one hiccup (a driver update, a busy GPU) mustn't end it for the run
         }
 
         // ---- the pop-up, updated in place every second ----------------------------------------------
@@ -749,11 +758,17 @@ namespace TaskbarWidgets.Widgets
             return g;
         }
 
+        object drawnFast, drawnGpu;
+
         /// <summary>UI thread: push the newest readings into the open pop-up.</summary>
         public void Update()
         {
             uptime.Text = "up " + SysMath.Uptime(SystemSource.Uptime());
             var f = src.Fast;
+            // the CPU, memory and GPU items each ask for this once a second: draw once per new reading
+            var gNow = src.Gpu;
+            if (f != null && ReferenceEquals(f, drawnFast) && ReferenceEquals(gNow, drawnGpu)) return;
+            drawnFast = f; drawnGpu = gNow;
             if (f != null)
             {
                 cpuNow.Text = SysMath.Percent(f.Cpu);
@@ -771,7 +786,8 @@ namespace TaskbarWidgets.Widgets
                 gpuNow.Text = SysMath.Percent(g.Usage);
                 gpuNow.Foreground = Lumen.Of(SysMath.LoadColor(g.Usage));
                 var bits = new List<string> { src.GpuName ?? "Graphics" };
-                if (g.VramUsed != null && g.VramTotal != null && g.VramTotal > 0) bits.Add(SysMath.Gb(g.VramUsed.Value) + " of " + SysMath.Gb(g.VramTotal.Value) + " VRAM");
+                // a total that is smaller than what's used is a wrong total (the registry keeps 4 GB for a bigger card)
+                if (g.VramUsed != null && g.VramTotal != null && g.VramTotal >= g.VramUsed && g.VramTotal > 0) bits.Add(SysMath.Gb(g.VramUsed.Value) + " of " + SysMath.Gb(g.VramTotal.Value) + " VRAM");
                 else if (g.VramUsed != null) bits.Add(SysMath.Gb(g.VramUsed.Value) + " VRAM used");
                 if (g.TempC != null) bits.Add(Math.Round(g.TempC.Value).ToString(CultureInfo.InvariantCulture) + " °C");
                 gpuDetail.Text = string.Join("  ·  ", bits);

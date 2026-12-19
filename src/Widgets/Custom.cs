@@ -313,7 +313,7 @@ namespace TaskbarWidgets
         {
             if (FetchHook != null) return FetchHook(url);
             if (!IsHttpUrl(url)) throw new InvalidOperationException("not a web address");
-            return Http.GetString(url.Trim(), 15000);
+            return Http.GetString(url.Trim(), 15000, 2000000);   // the value is cut at 2 million characters anyway
         }
 
         /// <summary>The value at a web address: the piece the path points at when the reply is JSON, else its first line.</summary>
@@ -349,12 +349,15 @@ namespace TaskbarWidgets
 
         /// <summary>A command's output: UTF-8 when it is valid UTF-8 (PowerShell 7, Python, most new tools), else the
         /// console's own code page (cmd's built-ins, Windows PowerShell, older tools).</summary>
+        [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern uint GetOEMCP();
+
         public static string DecodeOutput(byte[] bytes)
         {
             if (bytes == null || bytes.Length == 0) return "";
             try { return new UTF8Encoding(false, true).GetString(bytes).TrimStart('\uFEFF'); }
             catch (DecoderFallbackException) { }
-            try { return Encoding.GetEncoding(System.Globalization.CultureInfo.CurrentCulture.TextInfo.OEMCodePage).GetString(bytes); }
+            // the console's code page is Windows' (system locale), not the one the region format (the culture) implies
+            try { return Encoding.GetEncoding((int)GetOEMCP()).GetString(bytes); }
             catch { return Encoding.Default.GetString(bytes); }
         }
 
@@ -362,7 +365,9 @@ namespace TaskbarWidgets
         {
             if (CommandHook != null) return CommandHook(command);
             if (string.IsNullOrWhiteSpace(command)) throw new InvalidOperationException("no command");
-            var psi = new ProcessStartInfo("cmd.exe", "/d /c " + command)
+            // the whole command inside one pair of quotes, with /s: otherwise cmd drops the first and last quote of a command that
+            // starts with a quoted path ("C:\Program Files\x.exe" --a "b") and it fails
+            var psi = new ProcessStartInfo("cmd.exe", "/d /s /c \"" + command + "\"")
             {
                 UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
                 // read the bytes as they are (Latin-1 keeps every byte as one char), then decide: UTF-8 if they are valid
@@ -392,7 +397,7 @@ namespace TaskbarWidgets
                 outputDone.WaitOne(2000);
                 string text;
                 lock (sb) text = sb.ToString();
-                string first = text.Split('\n').Select(x => x.Trim()).FirstOrDefault(x => x.Length > 0) ?? "";   // only the line shown decides its encoding
+                string first = text.Split('\n').Select(x => x.Trim(' ', '\t', '\r')).FirstOrDefault(x => x.Length > 0) ?? "";   // only the line shown decides its encoding (not Trim(): it would eat the last byte of "à", 0xA0, read as Latin-1)
                 string line = Shorten(DecodeOutput(Latin1.GetBytes(first)), 200);
                 if (string.IsNullOrEmpty(line)) throw new InvalidOperationException("the command printed nothing");
                 return line;
@@ -559,7 +564,7 @@ namespace TaskbarWidgets
             string text = Shown;
             if (Vertical) text = CustomLogic.Shorten(text, 8);
             double size = Vertical ? Math.Min(d.Size, 8) : d.Size;
-            string key = string.Join("\u0001", new[] { text, d.Icon, d.Caption, d.Color, size.ToString(CultureInfo.InvariantCulture), d.Bold ? "b" : "", Vertical ? "v" : "" });
+            string key = string.Join("\u0001", new[] { d.Name, text, d.Icon, d.Caption, d.Color, size.ToString(CultureInfo.InvariantCulture), d.Bold ? "b" : "", Vertical ? "v" : "" });
             if (key == shownKey) return;
             shownKey = key;
             var brush = CustomLogic.BrushFor(d.Color);

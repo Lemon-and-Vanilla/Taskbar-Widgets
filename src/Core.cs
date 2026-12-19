@@ -254,12 +254,12 @@ namespace TaskbarWidgets
         /// say, or names one Windows doesn't know. (JSON is always UTF-8; a plain-text page may not be.)</summary>
         public static Encoding CharsetOf(string contentType)
         {
-            var m = System.Text.RegularExpressions.Regex.Match(contentType ?? "", @"charset\s*=\s*""?([A-Za-z0-9_.:-]+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            var m = System.Text.RegularExpressions.Regex.Match(contentType ?? "", @"charset\s*=\s*""?([A-Za-z0-9_.:-]+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
             if (!m.Success || (contentType ?? "").IndexOf("json", StringComparison.OrdinalIgnoreCase) >= 0) return Encoding.UTF8;   // JSON is UTF-8 by definition, whatever the header claims
-            try { return Encoding.GetEncoding(m.Groups[1].Value); } catch { return Encoding.UTF8; }
+            try { return Encoding.GetEncoding(m.Groups[1].Value.ToLowerInvariant()); } catch { return Encoding.UTF8; }   // invariant: on a Turkish PC "ISO" would become "ıso"
         }
 
-        public static string GetString(string url, int timeoutMs)
+        public static string GetString(string url, int timeoutMs, int maxChars = 50000000)
         {
             var req = (HttpWebRequest)WebRequest.Create(url);
             req.UserAgent = UserAgent;
@@ -273,7 +273,18 @@ namespace TaskbarWidgets
                 using (var resp = (HttpWebResponse)req.GetResponse())
                 using (var stream = resp.GetResponseStream())
                 using (var reader = new StreamReader(stream, CharsetOf(resp.ContentType)))
-                    return reader.ReadToEnd();
+                {
+                    // not ReadToEnd: a stream that never ends (a radio stream, a huge file, a slow drip) would fill memory and
+                    // keep the widget busy for ever. Cut at maxChars (generous for the app's own feeds, tight for a custom web widget
+                    // that may be pointed at anything) or after a generous total time.
+                    var sb = new StringBuilder();
+                    var buf = new char[65536];
+                    var clock = System.Diagnostics.Stopwatch.StartNew();
+                    long deadlineMs = Math.Max(30000L, timeoutMs * 3L);
+                    int n;
+                    while (sb.Length < maxChars && clock.ElapsedMilliseconds < deadlineMs && (n = reader.Read(buf, 0, buf.Length)) > 0) sb.Append(buf, 0, n);
+                    return sb.ToString();
+                }
             }
             catch (WebException e)
             {
@@ -362,12 +373,18 @@ namespace TaskbarWidgets
         }
 
         /// <summary>After a good save: refresh this PC's last good copy and today's copy.</summary>
+        string lastBackedUp;
+
         void BackUpMine(string text)
         {
             try
             {
+                // nothing changed since the last copy (a save with the same settings): leave the files alone, since
+                // OneDrive uploads every file that is written
+                if (text == lastBackedUp && File.Exists(BackupPath) && File.Exists(DailyBackupPath(DateTime.Now))) return;
                 File.WriteAllText(BackupPath, text, new UTF8Encoding(false));
                 File.WriteAllText(DailyBackupPath(DateTime.Now), text, new UTF8Encoding(false));
+                lastBackedUp = text;   // only once both are written: a half-written copy (disk full) is written again next time
                 Prune(Path.GetFileName(path) + "." + SafeMachine + ".????-??-??.bak", DailyBackupsKept);
             }
             catch (Exception e) { Log.Error("backing up config", e); }
@@ -420,11 +437,14 @@ namespace TaskbarWidgets
             return layout;
         }
 
+        const string EmptyMessage = "config.json is empty";
+        int busySkips;
+
         static Dictionary<string, object> ReadFile(string file)
         {
             if (file == null || !File.Exists(file)) return null;
             string text = File.ReadAllText(file, Encoding.UTF8);
-            if (text.Trim().Length == 0) throw new FormatException("config.json is empty");   // a sync part-way through, usually
+            if (text.Trim().Length == 0) throw new FormatException(EmptyMessage);   // a sync part-way through, usually
             var d = Dict(J.Parse(text));
             if (d == null) throw new FormatException("config root is not an object");
             return d;
@@ -548,8 +568,11 @@ namespace TaskbarWidgets
         /// <summary>Two PCs on one profile: take the other PC's version of every layout entry this PC hasn't changed.</summary>
         void MergeActiveLayout(Dictionary<string, object> theirProfiles)
         {
-            if (active == null || layoutBaseProfile != active || !theirProfiles.ContainsKey(active)) return;
-            var theirsP = Dict(theirProfiles[active]);
+            if (active == null || layoutBaseProfile != active) return;
+            // the other PC may still have it under the name it had before a rename made here
+            string theirKey = theirProfiles.ContainsKey(active) ? active : renamed.Where(kv => kv.Value == active && theirProfiles.ContainsKey(kv.Key)).Select(kv => kv.Key).FirstOrDefault();
+            if (theirKey == null) return;
+            var theirsP = Dict(theirProfiles[theirKey]);
             var theirs = theirsP != null && theirsP.ContainsKey("layout") ? Dict(theirsP["layout"]) : null;
             if (theirs == null) return;
             var mine = Child(Child(ProfilesDict, active), "layout");
@@ -558,7 +581,7 @@ namespace TaskbarWidgets
                 string was;
                 bool known = layoutBase.TryGetValue(k, out was);
                 string now = mine.ContainsKey(k) ? J.Write(mine[k]) : null;
-                bool untouched = known ? now == was : now == null;
+                bool untouched = known ? now == was : (now == null || now == "{}");   // an entry only created by reading it (no value in it) isn't an edit
                 if (!untouched) continue;
                 if (theirs.ContainsKey(k)) mine[k] = theirs[k]; else mine.Remove(k);
             }
@@ -636,6 +659,12 @@ namespace TaskbarWidgets
                 if (name == null || !ProfilesDict.ContainsKey(name)) return false;
                 active = name;
                 Child(MachinesDict, Machine)["profile"] = name;
+                // this PC's copy of the new profile, as it is right now, is the baseline: at the next save whatever the other
+                // PC has changed since it was read is taken (anything edited here after the switch is kept). Without it the
+                // save would write this possibly older copy over the other PC's latest layout.
+                layoutBase.Clear();
+                foreach (var kv in Child(Child(ProfilesDict, name), "layout")) layoutBase[kv.Key] = J.Write(kv.Value);
+                layoutBaseProfile = name;
                 return true;
             }
         }
@@ -671,7 +700,7 @@ namespace TaskbarWidgets
                 data["profiles"] = rebuilt;
                 foreach (var m in MachinesDict.Values.Select(Dict))
                     if (m != null && m.ContainsKey("profile") && m["profile"] as string == oldName) m["profile"] = n;
-                if (active == oldName) active = n;
+                if (active == oldName) { active = n; if (layoutBaseProfile == oldName) layoutBaseProfile = n; }
                 // remember it for the merge: another PC may still be saved under the old name
                 foreach (string k in renamed.Keys.ToList()) if (renamed[k] == oldName) renamed[k] = n;
                 if (created.Remove(oldName))
@@ -778,7 +807,9 @@ namespace TaskbarWidgets
             foreach (var m in MachinesDict.Values.Select(Dict))
                 if (m != null && m.ContainsKey("profile") && m["profile"] as string == active) m["profile"] = theirName;
             Log.Write("this PC's profile was renamed on another PC: now \"" + theirName + "\"");
+            string oldActive = active;
             active = theirName;
+            if (layoutBaseProfile == oldActive) layoutBaseProfile = theirName;   // the same layout under its new name: keep merging it
         }
 
         int saveQueued;
@@ -812,7 +843,13 @@ namespace TaskbarWidgets
         /// recorded as renamed / deleted, or the file's copy would come back at the next merge.</summary>
         HashSet<string> inFlightCreated = new HashSet<string>();
 
-        public void Save()
+        public void Save() { Save(false); }
+
+        /// <summary>The save at quit, restart or sign-out: nothing runs after it to try again, so when the file stays
+        /// held or empty it is written anyway (as the app did before the retry), rather than dropped.</summary>
+        public void SaveFinal() { Save(true); }
+
+        void Save(bool final)
         {
             if (ReadOnly || path == null) return;
             lock (saveLock)
@@ -821,16 +858,37 @@ namespace TaskbarWidgets
                 try
                 {
                     Dictionary<string, object> disk = null;
-                    bool busy = false;
-                    try { disk = ReadFile(path); }
-                    catch (IOException) { busy = true; }
-                    catch { /* broken right now (kept as config.json.bad at startup): write ours */ }
+                    bool busy = false, transient = false, broken = false, formatFail = false;
+                    // OneDrive or antivirus may hold the file, or a sync may have it empty for a moment: look again a few
+                    // times. Writing without having seen what the other PC saved would replace its changes with our older view.
+                    for (int attempt = 0; attempt < 5; attempt++)
+                    {
+                        busy = false; transient = false; broken = false; formatFail = false; disk = null;
+                        try { disk = ReadFile(path); busySkips = 0; break; }
+                        catch (IOException) { busy = true; transient = true; }
+                        catch (FormatException) { transient = busySkips < 10; broken = !transient; formatFail = true; }
+                        catch (ArgumentException) { transient = busySkips < 10; broken = !transient; formatFail = true; }   // what the JSON reader throws for text cut off part-way   // half-synced or empty: look again; if it stays that way it is overwritten, after a copy is kept
+                        catch { /* broken right now (kept as config.json.bad at startup): write ours */ }
+                        if (!transient) break;
+                        System.Threading.Thread.Sleep(150);
+                    }
+                    // a cut-off file that is still cut off at quit (or at a start that couldn't read it) is written over: keep a copy
+                    if (transient && formatFail && (final || unreadAtStart)) broken = true;
+                    if (transient && !unreadAtStart && !final)
+                    {
+                        // still held or empty: don't write blind. Try again in a moment (a few times; the next change saves too)
+                        if (busySkips++ < 10) { Log.Write("config not saved yet: config.json is busy; trying again"); SaveSoon(); }
+                        else Log.Write("config not saved: config.json stayed busy; the next change saves it");
+                        return;
+                    }
+                    busySkips = 0;
                     string text, savedProfile;
                     var savedSettings = new Dictionary<string, string>();
                     var savedLayout = new Dictionary<string, string>();
                     List<KeyValuePair<string, string>> savedRenames;
                     string[] savedDeleted, savedCreated;
-                    bool risky, backUpMine;
+                    bool risky, backUpMine, dropped;
+                    string preMerge = null;
                     lock (sync)
                     {
                         if (busy && unreadAtStart) return;   // busy again: no backup was made of it, so don't write over it
@@ -842,10 +900,13 @@ namespace TaskbarWidgets
                             return;
                         }
                         mergeDropped = false;
+                        preMerge = disk != null ? J.Write(data) : null;   // what this PC knew before the file's version was merged in
                         if (disk != null) MergeFrom(disk);
                         // an old build's file (a single "layout"), or another PC's layout about to go: keep the file as it is now
-                        risky = disk != null && (disk.ContainsKey("layout") || mergeDropped);
-                        backUpMine = foundMine;
+                        risky = broken || (disk != null && (disk.ContainsKey("layout") || mergeDropped));
+                        dropped = disk != null && mergeDropped;
+                        // a save that drops another PC's profile must not also overwrite this PC's last good copy with the post-drop text
+                        backUpMine = foundMine && !dropped && Child(Child(ProfilesDict, active), "layout").Count > 0;   // never let an empty layout become the "last good" copy
                         text = J.Write(data);
                         // what this file will hold; it becomes "what's on disk" only once the file is really written
                         savedProfile = SnapshotInto(savedSettings, savedLayout);
@@ -857,7 +918,9 @@ namespace TaskbarWidgets
                         try
                         {
                             string before = BeforeBackupPath(DateTime.Now);
-                            File.Copy(path, before, true);
+                            // when something is being dropped, what this PC knew has it and the file no longer does: keep that
+                            if (dropped && preMerge != null && !disk.ContainsKey("layout")) File.WriteAllText(before, preMerge, new UTF8Encoding(false));
+                            else File.Copy(path, before, true);
                             Prune(Path.GetFileName(path) + ".before-*.bak", BeforeBackupsKept);
                             Log.Write("config: kept a copy as " + Path.GetFileName(before) + " before saving (it was an old-format file, or another PC's layout was gone from it)");
                         }

@@ -120,7 +120,7 @@ namespace TaskbarWidgets.Widgets
         string artTrack, artAlbum;
         ImageSource art;
         string artHash, prevTrackHash;
-        int artTries;
+        int artTries, artMisses;
         bool testMode;
 
         // volume (Spotify's slider in the Windows volume mixer)
@@ -249,7 +249,10 @@ namespace TaskbarWidgets.Widgets
                     {
                         // where the jump has got to by now (a reading taken just before the jump still has the old spot)
                         double moved = next.Playing ? Math.Max(0, (DateTime.UtcNow - seekAtUtc).TotalSeconds) : 0;
-                        next = WithPosition(next, seekTarget.Value + moved, DateTime.UtcNow);
+                        double expected = seekTarget.Value + moved;
+                        // Spotify's own reading is already there (or near): trust it again from now on
+                        if (Math.Abs(next.PositionAt(DateTime.UtcNow) - expected) < 1.5) seekTarget = null;
+                        else next = WithPosition(next, expected, DateTime.UtcNow);
                     }
                 }
                 // still under the lock: a click (FlipNow) between the check above and this write would be undone
@@ -436,7 +439,7 @@ namespace TaskbarWidgets.Widgets
             notificationsActive = false;
         }
 
-        void ForgetArt() { artTrack = null; artAlbum = null; art = null; artHash = null; prevTrackHash = null; artTries = 0; }
+        void ForgetArt() { artTrack = null; artAlbum = null; art = null; artHash = null; prevTrackHash = null; artTries = 0; artMisses = 0; }
 
         /// <summary>Spotify announces a new song a moment before its picture, so for the first few
         /// reads after a change the "new" picture may still be the old one. Read it a few times and
@@ -452,15 +455,17 @@ namespace TaskbarWidgets.Widgets
                 if (!sameAlbum) art = null;
                 artTrack = track;
                 artAlbum = next.Album;
-                artTries = 4;
+                artTries = 4; artMisses = 0;
             }
             if (artTries <= 0) return;
             artTries--;
             try
             {
-                if (props.Thumbnail == null) return;
+                // no picture yet is not a try used up: Spotify is sometimes slow to hand it over, and four looks in four
+                // seconds would give up for the whole song (a few more looks, then it really has none)
+                if (props.Thumbnail == null) { if (artMisses++ < 8) artTries++; return; }
                 byte[] bytes = ReadThumbnail(props.Thumbnail);
-                if (bytes == null || bytes.Length == 0) return;
+                if (bytes == null || bytes.Length == 0) { if (artMisses++ < 8) artTries++; return; }
                 string hash = Hash(bytes);
                 if (hash == artHash && art != null) return;                    // unchanged
                 if (hash == prevTrackHash && artTries > 0) return;             // probably still the old song's
@@ -527,6 +532,9 @@ namespace TaskbarWidgets.Widgets
                 optimisticPlaying = want;
                 optimisticTrack = cur.TrackKey;
                 optimisticUntilUtc = DateTime.UtcNow.AddSeconds(OptimisticSeconds);
+                // a jump made a moment ago is still being waited for: count from where the song is now, or pausing
+                // would snap the playhead back to the jump's spot (and resuming would count the paused time)
+                if (seekTarget != null) { seekTarget = cur.PositionAt(DateTime.UtcNow); seekAtUtc = DateTime.UtcNow; }
                 state = WithPlaying(state.Present ? state : cur, want);
             }
             if (Host == null) return;
@@ -649,6 +657,8 @@ namespace TaskbarWidgets.Widgets
             bool show = s.Present && s.DurationSec > 0;
             playheadRow.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
             if (!show) return;
+            // a song can lose or gain the ability to jump (an ad, a new track) while the pop-up stays open
+            if (seekSlider.IsHitTestVisible != s.CanSeek) { seekSlider.IsHitTestVisible = s.CanSeek; seekSlider.Cursor = s.CanSeek ? Cursors.Hand : null; seekSlider.ToolTip = s.CanSeek ? "Click or drag to jump" : null; }
             lengthText.Text = SpotifyState.Clock(s.DurationSec);
             if (seekSlider.IsDragging) return;
             double pos = s.PositionAt(utcNow);

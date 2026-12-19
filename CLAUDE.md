@@ -18,9 +18,16 @@ Open problems are in `KNOWN-ISSUES.md`; keep it current.
   in the new build: only when the owner says so.
 - **Test:** `TaskbarWidgets.new.exe --selftest` (about 30 s) writes
   `selftest-results.txt`; the first line should read "passed N, failed 0".
-  Every fix gets a check.
+  Every fix gets a check. Before an install, also run it under other number
+  formats: `TaskbarWidgets.new.exe --selftest --culture de-DE` and `--culture tr-TR`
+  (this caught three real bugs).
+- **Fixes to saving or merging settings get an independent review** (a `reviewer`
+  agent) before they are committed, and their test is proven by undoing the fix in a
+  scratch copy and seeing the test fail. Four regressions in one ponder came from
+  such fixes and were found only this way.
 - **Tests never contact real servers that belong to someone.** Use a stand-in on
-  localhost (see `CanvasStandIn` in `src/SelfTest.cs`).
+  localhost (see `CanvasStandIn` in `src/SelfTest.cs`). The three
+  "real server" checks (radar, ESPN, NOAA) run only with `TASKBARWIDGETS_LIVE=1`.
 - **The app has no window to close:** quit from its ⋯ menu, or
   `taskkill /PID <id> /F`.
 - **`config.json` holds the owner's settings** (location, Canvas link, keybinds)

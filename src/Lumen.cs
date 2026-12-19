@@ -106,7 +106,8 @@ namespace TaskbarWidgets
                 + "<Border x:Name='b' Background='" + fill + "' CornerRadius='4' Padding='16,0'><ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/></Border></Border>"
                 + "<ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='b' Property='Background' Value='" + hover + "'/></Trigger>"
                 + "<Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='ring' Property='BorderBrush' Value='#597F88'/></Trigger>"
-                + "<Trigger Property='IsEnabled' Value='False'><Setter Property='Opacity' Value='0.4'/></Trigger></ControlTemplate.Triggers>"
+                + "<Trigger Property='IsEnabled' Value='False'><Setter Property='Opacity' Value='0.4'/><Setter Property='Cursor' Value='Arrow'/>"
+                + "<Setter TargetName='b' Property='Background' Value='" + fill + "'/></Trigger></ControlTemplate.Triggers>"
                 + "</ControlTemplate></Setter.Value></Setter></Style>";
         }
 
@@ -161,6 +162,7 @@ namespace TaskbarWidgets
             w.Background = Surface1;
             w.Foreground = Ink;
             w.FontFamily = Font;
+            w.UseLayoutRounding = true;   // 1 px lines stay sharp at 125% / 150% scaling
             w.SourceInitialized += delegate { Native.DarkTitleBar(new System.Windows.Interop.WindowInteropHelper(w).Handle); };
         }
 
