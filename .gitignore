@@ -6,3 +6,8 @@ config.json.*
 selftest-results.txt
 detach.stamp
 install-target.txt
+
+# Never committed: this PC's notes and settings, build output
+CLAUDE.local.md
+.claude/settings.local.json
+target/
