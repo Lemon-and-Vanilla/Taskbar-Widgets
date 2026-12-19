@@ -11,3 +11,6 @@ install-target.txt
 CLAUDE.local.md
 .claude/settings.local.json
 target/
+
+release-files/
+*.sig
