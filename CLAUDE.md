@@ -60,7 +60,8 @@ Open problems are in `KNOWN-ISSUES.md`; keep it current.
   app makes. Its title is light, word, detail and problem, tab separated; the
   word "Buffering" means recording. Its pop-up copies Clipper's tray pop-up, and
   its buttons post that window Clipper's own messages (save hotkey id 1,
-  WM_APP+4 "show menu", WM_CLOSE) and start `library.exe` (`--settings`): if
+  WM_CLOSE) and start `library.exe` (`--settings`); the RECORD choice is only
+  shown (the owner's choice: Clipper can't be switched from outside). If
   Clipper's `windowProc` or `menu()` change, change the widget to match.
   "Clipper" is a working title: if the app is
   renamed, or its window or words change, this widget stops working. Check those

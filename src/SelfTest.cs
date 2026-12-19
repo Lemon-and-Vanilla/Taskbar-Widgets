@@ -2785,7 +2785,8 @@ namespace TaskbarWidgets
                 Check(sent.SequenceEqual(new[] { ClipperSource.SaveClip }) && !h.PanelOpen, "Save sends Clipper its save hotkey and closes the pop-up");
                 h.TogglePanel(w);
                 click(el("segment"));
-                Check(sent.Last() == ClipperSource.ShowMenu, "Monitor / Window open Clipper's own pop-up to pick from");
+                Check(sent.Count == 1 && h.PanelOpen, "Monitor / Window only show what is recorded: clicking them sends nothing and the pop-up stays open");
+                h.ClosePanel(false);
                 h.TogglePanel(w); click(el("tool:Library"));
                 h.TogglePanel(w); click(el("tool:Folder"));
                 h.TogglePanel(w); click(el("tool:Settings"));

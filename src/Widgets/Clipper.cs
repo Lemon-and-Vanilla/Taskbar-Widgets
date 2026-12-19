@@ -2,8 +2,9 @@
 // Clipper's tray program keeps its status in the title of a hidden window ("ClipperAgent"), tab separated:
 //     light (0 idle, 1 good, 2 warning, 3 bad) | word | detail | problem
 // Its own library window reads the same title. Reading sends nothing to Clipper, so it can't disturb a recording.
-// The pop-up's buttons send Clipper only what it already answers: its save hotkey's message, "show your menu" and
-// "close" (the same as running it again or with --quit), and start its library.
+// The pop-up's buttons send Clipper only what it already answers: its save hotkey's message and "close" (as
+// --quit does), and start its library. What to record is only shown: Clipper can't be switched from outside, and its
+// own menu can't stay open over a game (the game takes the focus back and the menu closes).
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -225,7 +226,7 @@ namespace TaskbarWidgets.Widgets
         }
 
         // the messages Clipper's window answers (src/agent/main.cpp in Clipper)
-        public const int SaveClip = 0x0312 /* WM_HOTKEY, its save hotkey's id 1 */, ShowMenu = 0x8004 /* WM_APP + 4 */, Close = 0x0010 /* WM_CLOSE */;
+        public const int SaveClip = 0x0312 /* WM_HOTKEY, its save hotkey's id 1 */, Close = 0x0010 /* WM_CLOSE */;
         /// <summary>Tests only: see what would be sent or opened instead.</summary>
         public static Action<int> SendHook;
         public static Action<string, string> OpenHook;
@@ -383,7 +384,7 @@ namespace TaskbarWidgets.Widgets
             save.Tag = "save";
             p.Add(save);
 
-            // what to record: shown here, picked in Clipper's own pop-up (Clipper can't be told from outside).
+            // what to record: shown, not switched (see the top of this file); changed from Clipper's tray icon.
             // shortcut: a window picked by hand reports itself like a game, so it lights Games; needs Clipper to say which
             bool monitor = s.Name == "Desktop", autoOff = s.Detail == "Automatic recording is off";
             var rec = Lumen.Overline("RECORD");
@@ -400,11 +401,11 @@ namespace TaskbarWidgets.Widgets
                 glyph.Margin = new Thickness(0, 0, 8, 0);
                 row.Children.Add(glyph);
                 row.Children.Add(Lumen.Text(segments[i][0], on ? Lumen.Ink : Lumen.Muted, 10));
-                var seg = Button(row, on ? Lumen.Surface3 : Brushes.Transparent, on ? Lumen.Surface3 : Lumen.Surface3, delegate { ClipperSource.Send(ClipperSource.ShowMenu); });
+                var seg = Button(row, on ? Lumen.Surface3 : Brushes.Transparent, null, null);
                 seg.Margin = new Thickness(3);
                 seg.Height = 34;
                 seg.Tag = on ? "segment-on" : "segment";
-                seg.ToolTip = "Pick in Clipper's own menu";
+                seg.ToolTip = "Change this from Clipper's tray icon";
                 Grid.SetColumn(seg, i);
                 track.Children.Add(seg);
             }
