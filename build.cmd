@@ -8,7 +8,7 @@ set FW=%WINDIR%\Microsoft.NET\Framework64\v4.0.30319
 set MD=%WINDIR%\System32\WinMetadata
 rem always compile to the side first, so a failed build leaves the running widget alone
 set OUT=TaskbarWidgets.new.exe
-"%FW%\csc.exe" -nologo -target:winexe -optimize+ -warn:3 -out:%OUT% -win32manifest:src\app.manifest ^
+"%FW%\csc.exe" -nologo -target:winexe -optimize+ -warn:3 -out:%OUT% -win32manifest:src\app.manifest -win32icon:src\icon\app.ico ^
   -r:"%FW%\WPF\PresentationCore.dll" -r:"%FW%\WPF\PresentationFramework.dll" -r:"%FW%\WPF\WindowsBase.dll" ^
   -r:"%FW%\System.Xaml.dll" -r:"%FW%\System.Web.Extensions.dll" -r:"%FW%\System.Runtime.dll" -r:"%FW%\System.Security.dll" ^
   -r:"%FW%\System.Runtime.InteropServices.WindowsRuntime.dll" ^
