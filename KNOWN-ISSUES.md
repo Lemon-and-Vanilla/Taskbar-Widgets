@@ -22,11 +22,13 @@ From the review on 16 December 2026. Status: **confirmed** = code path traced;
 | 13 | Storm movement is always in knots and pressure always in hPa, also with imperial units. | Imperial units. | Confirmed | Owner's choice: inHg and mph? |
 | 14 | The earthquake list only covers a box around North America (west of 170°W, the Aleutians, is cut). | Quakes in the far Aleutians. | Confirmed | Owner's choice of region. |
 | 15 | A press-and-hold of a taskbar section stays "glued" to the cursor after Ctrl+Alt+Del. | Rare. | Likely | No cheap fix (the hook swallows the press). |
+| 16 | The setup file isn't signed, so Windows shows "Windows protected your PC" before installing, and the app has no entry in Windows' Installed apps list (removing it is by hand, see README). | Every friend's first install. | Confirmed | Signing costs money each year; an uninstall entry is about 1 h. |
 
 ## Not tested yet
 
 - Mixed DPI (needs a scaled screen next to an unscaled one).
 - Running on the second PC.
+- A real update from GitHub and a real friend's install (tested only against a stand-in GitHub on this PC, until the first release).
 - Live ESPN data for postponed games, the football ball position, and the midnight rollover.
 - Clicks and drags on the real taskbar (only tested with the self-test's simulated input).
 - The Settings and Discord buttons, clicked by hand.

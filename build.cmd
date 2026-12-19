@@ -13,6 +13,8 @@ set OUT=TaskbarWidgets.new.exe
   -r:"%FW%\System.Xaml.dll" -r:"%FW%\System.Web.Extensions.dll" -r:"%FW%\System.Runtime.dll" -r:"%FW%\System.Security.dll" ^
   -r:"%FW%\System.Runtime.InteropServices.WindowsRuntime.dll" ^
   -r:"%MD%\Windows.Foundation.winmd" -r:"%MD%\Windows.Media.winmd" -r:"%MD%\Windows.Storage.winmd" ^
+  -resource:fonts\Montserrat-Regular.ttf,Montserrat-Regular.ttf -resource:fonts\Montserrat-Medium.ttf,Montserrat-Medium.ttf ^
+  -resource:fonts\Montserrat-SemiBold.ttf,Montserrat-SemiBold.ttf -resource:fonts\OFL.txt,OFL.txt ^
   -recurse:src\*.cs
 if errorlevel 1 (
   echo.

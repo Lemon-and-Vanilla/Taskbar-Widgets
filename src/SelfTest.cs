@@ -176,6 +176,7 @@ namespace TaskbarWidgets
                 TestClipper();
                 TestAudioLevels();
                 TestSpotifyView();
+                TestUpdates();
             }
             catch (Exception e)
             {
@@ -186,6 +187,151 @@ namespace TaskbarWidgets
             try { File.WriteAllLines(Path.Combine(dir, "selftest-results.txt"), Lines, Encoding.UTF8); } catch { }
             return failed;
         }
+
+        /// <summary>Updates from GitHub releases and the friends' installer, against a stand-in GitHub on this PC.</summary>
+        static void TestUpdates()
+        {
+            Group("updates: reading GitHub's latest release");
+            string ok = Updater.RepoUrl + "/releases/download/v7/" + Updater.AssetName;
+            Func<string, string, string, string> rel = (tag, name, url) =>
+                "{\"tag_name\":\"" + tag + "\",\"assets\":[{\"name\":\"notes.txt\",\"browser_download_url\":\"" + ok + "\"},{\"name\":\"" + name + "\",\"browser_download_url\":\"" + url + "\"}]}";
+            var r = Updater.Parse(rel("v7", Updater.AssetName, ok));
+            Check(r != null && r.Version == 7 && r.Url == ok, "version 7 and its setup file");
+            Check(Updater.Parse(rel("7", Updater.AssetName, ok)) == null && Updater.Parse(rel("v7.1", Updater.AssetName, ok)) == null
+                  && Updater.Parse(rel("v-7", Updater.AssetName, ok)) == null && Updater.Parse("not json") == null && Updater.Parse("{}") == null, "…a tag that isn't v<number>, or no release, gives nothing");
+            Check(Updater.Parse(rel("v7", "Other.exe", ok)) == null, "…a release without the setup file gives nothing");
+            Check(Updater.Parse(rel("v7", Updater.AssetName, ok.Replace("https://", "http://"))) == null
+                  && Updater.Parse(rel("v7", Updater.AssetName, "https://example.com/Lemon-and-Vanilla/Taskbar-Widgets/releases/download/v7/x.exe")) == null
+                  && Updater.Parse(rel("v7", Updater.AssetName, "https://github.com/someone/else/releases/download/v7/x.exe")) == null
+                  && Updater.Parse(rel("v7", Updater.AssetName, "http://localhost:1/x.exe")) == null, "…and only ever downloads from this repo on GitHub over https");
+
+            // a stand-in GitHub: /latest describes a release, /dl/good is this exe, /dl/bad an error page
+            string self = System.Reflection.Assembly.GetExecutingAssembly().Location;
+            byte[] exeBytes = File.ReadAllBytes(self);
+            int latest = Updater.Version + 1;
+            HttpListener standIn = null;
+            int port = 0;
+            for (int tries = 0; tries < 20 && (standIn == null || !standIn.IsListening); tries++)
+            {
+                port = new Random().Next(42000, 52000);
+                standIn = new HttpListener();
+                standIn.Prefixes.Add("http://localhost:" + port + "/");
+                try { standIn.Start(); } catch (HttpListenerException) { }
+            }
+            var listener = standIn;
+            string baseUrl = "http://localhost:" + port;
+            new System.Threading.Thread(() =>
+            {
+                while (listener.IsListening)
+                {
+                    HttpListenerContext c;
+                    try { c = listener.GetContext(); } catch { return; }
+                    try
+                    {
+                        string p = c.Request.Url.AbsolutePath;
+                        byte[] body = p == "/latest" ? Encoding.UTF8.GetBytes(rel("v" + latest, Updater.AssetName, baseUrl + "/dl/good"))
+                                    : p == "/dl/good" ? exeBytes : Encoding.UTF8.GetBytes("<html>rate limited</html>");
+                        c.Response.OutputStream.Write(body, 0, body.Length);
+                    }
+                    catch { }
+                    c.Response.Close();
+                }
+            }) { IsBackground = true }.Start();
+
+            string savedApi = Updater.ApiUrl;
+            string tmp = Path.Combine(Path.GetTempPath(), "tbw-selftest-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tmp);
+            try
+            {
+                Updater.AllowLocalhost = true;
+                Updater.ApiUrl = baseUrl + "/latest";
+                var found = Updater.Check();
+                Check(found != null && found.Version == latest && Updater.Available == found, "a newer release is found");
+                latest = Updater.Version;
+                Check(Updater.Check() == null && Updater.Available == null, "…the same version as this build is not offered");
+                latest = Updater.Version + 1;
+                Updater.Check();
+
+                string dl = Path.Combine(tmp, "dl.exe");
+                Updater.Download(Updater.Available, dl);
+                Check(File.ReadAllBytes(dl).Length == exeBytes.Length, "the download is the whole exe");
+                Check(ThrownBy(delegate { Updater.Download(new Updater.Release { Version = latest, Url = baseUrl + "/dl/bad" }, dl); }) == typeof(BadImageFormatException), "…an error page instead of an exe is refused");
+                Check(ThrownBy(delegate { Updater.Download(new Updater.Release { Version = latest, Url = "https://example.com/x.exe" }, dl); }) == typeof(InvalidOperationException), "…and an address that isn't GitHub is never fetched");
+
+                Group("updates: putting the new exe in place");
+                string exe = Path.Combine(tmp, "TaskbarWidgets.exe"), fresh = Path.Combine(tmp, "TaskbarWidgets.update.exe"), prev = Path.Combine(tmp, "TaskbarWidgets.prev.exe");
+                File.WriteAllText(exe, "old"); File.WriteAllText(fresh, "new"); File.WriteAllText(prev, "older");
+                Updater.Swap(exe, fresh, prev);
+                Check(File.ReadAllText(exe) == "new" && File.ReadAllText(prev) == "old" && !File.Exists(fresh), "the new exe in place, the old one kept as .prev");
+                Check(Throws(delegate { Updater.Swap(exe, fresh, prev); }) && File.ReadAllText(exe) == "new", "…a missing download leaves the app as it was");
+                Check(Updater.ReplacedSinceStart(exe) && !Updater.ReplacedSinceStart(self),
+                      "an exe already replaced (by the other PC through OneDrive) is just restarted into; the one running isn't");
+
+                Group("updates: going back when a new version won't start");
+                string marker = Path.Combine(tmp, "update.pending"), skip = Path.Combine(tmp, "update.skip");
+                File.WriteAllText(prev, "old");
+                Updater.NoStartInTests = true;
+                Check(!Updater.GoBackIfBroken(exe) && File.ReadAllText(exe) == "new", "no update just done: nothing happens");
+                File.WriteAllText(marker, "pending");
+                Check(!Updater.GoBackIfBroken(exe) && File.ReadAllText(marker) == "tried" && File.ReadAllText(exe) == "new", "the new version's first start: it carries on, marked as tried");
+                Check(Updater.GoBackIfBroken(exe) && File.ReadAllText(exe) == "old" && !File.Exists(marker) && File.ReadAllText(skip) == Updater.Version.ToString(),
+                      "…a second start without it having run a minute: the previous version is back, and this one won't be offered again");
+                Check(!Updater.GoBack(exe), "…and a failed start with no update just done never swaps anything");
+                Updater.Skip = latest;
+                Check(Updater.Check() == null, "a release that was skipped is not offered");
+                Updater.Skip = 0;
+                Updater.Check();
+
+                Group("updates: offered on the bar");
+                var w = new Fake("a.one", "a", 1, 40);
+                var h = NewHost(w);
+                h.UpdateNow(w);
+                Check(Shown(Sec(h, "core")), "with an update waiting, the ⋯ shows beside the widgets");
+                h.ShowMenu(w);
+                Check(h.LastMenu.Any(m => m.Label == "Update to version " + latest), "…and the menu offers 'Update to version " + latest + "'");
+                h.CloseMenu(false);
+                Updater.Available = null;
+                h.UpdateNow(w);
+                Check(!Shown(Sec(h, "core")), "no update: the ⋯ goes away again");
+                h.ShowMenu(w);
+                Check(!h.LastMenu.Any(m => m.Label != null && m.Label.StartsWith("Update")), "…and so does the menu entry");
+                h.CloseMenu(false);
+                h.Shutdown();
+
+                Group("installer (TaskbarWidgets-Setup.exe)");
+                Check(Installer.IsSetup(@"C:\Downloads\TaskbarWidgets-Setup.exe") && Installer.IsSetup(@"C:\Downloads\TaskbarWidgets-Setup (1).exe")
+                      && !Installer.IsSetup(@"C:\x\TaskbarWidgets.exe") && !Installer.IsSetup(@"C:\x\TaskbarWidgets.new.exe"), "only the setup download installs; the app itself just runs");
+                string folder = Path.Combine(tmp, "Taskbar Widgets");
+                string installed = Installer.Install(self, folder);
+                Check(installed == Path.Combine(folder, "TaskbarWidgets.exe") && File.ReadAllBytes(installed).Length == exeBytes.Length, "copies itself in as TaskbarWidgets.exe");
+                Check(new[] { "Montserrat-Regular.ttf", "Montserrat-Medium.ttf", "Montserrat-SemiBold.ttf", "OFL.txt" }.All(f => File.Exists(Path.Combine(folder, "fonts", f))
+                      && new FileInfo(Path.Combine(folder, "fonts", f)).Length > 1000), "…with the fonts and their licence");
+                var friend = new Host(new Config(Path.Combine(folder, "config.json")), true);
+                Func<string, bool> on = plugin => friend.Widgets.Where(x => x.Plugin == plugin).All(x => friend.IsItemEnabled(x)) && friend.Widgets.Any(x => x.Plugin == plugin);
+                Check(on("weather") && on("system") && on("network") && on("spotify"), "a friend starts with weather, system, network and Spotify");
+                Check(new[] { "canvas", "clipper", "steelseries", "discord", "sports", "audio" }.All(p => friend.Widgets.Where(x => x.Plugin == p).All(x => !friend.IsItemEnabled(x))),
+                      "…and Canvas, Clipper, Sonar, Discord, sports and the visualizer start off");
+                friend.Config.Set("layout", friend.Widgets.First(x => x.Plugin == "sports").Id, "enabled", true);
+                friend.Config.SaveFinal();
+                Installer.Install(self, folder);
+                Check(new Host(new Config(Path.Combine(folder, "config.json")), true).Widgets.Where(x => x.Plugin == "sports").Any(x => new Config(Path.Combine(folder, "config.json")).GetBool("layout", x.Id, "enabled", false)),
+                      "installing again keeps the friend's own settings");
+            }
+            finally
+            {
+                Updater.ApiUrl = savedApi;
+                Updater.AllowLocalhost = false;
+                Updater.NoStartInTests = false;
+                Updater.Skip = 0;
+                Updater.Available = null;
+                Updater.Failed = null;
+                try { standIn.Stop(); } catch { }
+                try { Directory.Delete(tmp, true); } catch { }
+            }
+        }
+
+        static Type ThrownBy(Action a) { try { a(); return null; } catch (Exception e) { return e.GetType(); } }
+        static bool Throws(Action a) { return ThrownBy(a) != null; }
 
         static void TestLayoutMath()
         {

@@ -778,7 +778,9 @@ namespace TaskbarWidgets
             // a small "⋯" so the menu stays reachable when nothing else is on the bar
             // "on the bar" = already placed, or about to be (has data, just not laid out yet)
             bool anyOther = Sections.Any(s => s.Plugin != handle.Plugin && s.HasVisible && (s.X.HasValue || s.Ready));
-            bool want = !anyOther && (DateTime.UtcNow - startedUtc).TotalSeconds > HandleDelaySeconds;
+            bool update = Updater.Available != null;   // and while an update waits, with a dot, so it gets noticed
+            bool want = update || (!anyOther && (DateTime.UtcNow - startedUtc).TotalSeconds > HandleDelaySeconds);
+            handle.ShowDot(update);
             if (handle.Visible != want)
             {
                 handle.Visible = want;
@@ -1374,6 +1376,9 @@ namespace TaskbarWidgets
                 list.Add(MenuEntry.Check(item.Title ?? item.Id, IsItemEnabled(item), delegate { SetEnabled(item, !IsItemEnabled(item)); }));
             }
             list.Add(MenuEntry.Separator());
+            var update = Updater.Available;
+            if (update != null)
+                list.Add(MenuEntry.Item(Updater.Failed != null ? "Update failed: try again" : "Update to version " + update.Version, Updater.Apply));
             list.Add(MenuEntry.Item("Settings…", delegate { OpenSettings(null); }));
             list.Add(MenuEntry.Item("Reset layout", ResetLayout));
             list.Add(MenuEntry.Check("Start with Windows", Startup.IsOn(), Startup.Toggle));
@@ -1549,7 +1554,19 @@ namespace TaskbarWidgets
         public override string Title { get { return "Taskbar Widgets"; } }
         public override string Plugin { get { return "core"; } }
         public override int Order { get { return -1000; } }
-        protected override FrameworkElement CreateView() { return Theme.Text("⋯", Theme.Dim, 12, true); }
+        Ellipse dot;
+        bool dotOn;
+        /// <summary>A small dot beside the "⋯" while an update is waiting.</summary>
+        public void ShowDot(bool on) { dotOn = on; if (dot != null) dot.Visibility = on ? Visibility.Visible : Visibility.Collapsed; }
+        protected override FrameworkElement CreateView()
+        {
+            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            row.Children.Add(Theme.Text("⋯", Theme.Dim, 12, true));
+            dot = new Ellipse { Width = 6, Height = 6, Fill = Theme.Accent, Margin = new Thickness(3, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, ToolTip = "An update is ready: click for the menu" };
+            ShowDot(dotOn);
+            row.Children.Add(dot);
+            return row;
+        }
     }
 
     /// <summary>"Start with Windows": a per-user Run entry pointing at this exe.</summary>
@@ -1574,15 +1591,18 @@ namespace TaskbarWidgets
             catch { return false; }
         }
 
-        public static void Toggle()
+        public static void Toggle() { Set(Assembly.GetExecutingAssembly().Location, !IsOn()); }
+
+        /// <summary>Turn the Run entry on (pointing at exe) or off. The installer uses it for the copy it installs.</summary>
+        public static void Set(string exe, bool on)
         {
             try
             {
                 using (var k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(KeyPath))
                 {
                     if (k == null) return;
-                    if (k.GetValue(Name) != null) { k.DeleteValue(Name, false); Log.Write("start with Windows: off"); }
-                    else { k.SetValue(Name, Command); Log.Write("start with Windows: on"); }
+                    if (!on) { k.DeleteValue(Name, false); Log.Write("start with Windows: off"); }
+                    else { k.SetValue(Name, "\"" + exe + "\""); Log.Write("start with Windows: on"); }
                 }
                 // the old Python version used a script in the Startup folder; never leave both
                 if (File.Exists(LegacyScript)) File.Delete(LegacyScript);

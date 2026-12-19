@@ -13,6 +13,12 @@ Open problems are in `KNOWN-ISSUES.md`; keep it current.
   `install-target.txt` (one line). `-TestOnly` stops after the test; `-Yes`
   skips its question, for when the owner has already said yes in chat (Claude's
   shell can't answer it). Use this, not plain `build.cmd`, for the running copy.
+- **Release:** only when the owner says "release". Raise `Version` in
+  `src/Update.cs` by one, commit, push, then `release.ps1 -Notes "..."` (needs
+  `gh`, signed in by the owner). Every installed copy, the owner's PCs and
+  friends', then offers it as an update; friends install from the release's
+  `TaskbarWidgets-Setup.exe` (the same exe: that name makes it install itself).
+  Tests use a stand-in GitHub on localhost (`TestUpdates` in `src/SelfTest.cs`).
 - **Build:** `build.cmd nostart` writes `TaskbarWidgets.new.exe` and leaves the
   running app alone. Plain `build.cmd` force-closes the running widgets and swaps
   in the new build: only when the owner says so.

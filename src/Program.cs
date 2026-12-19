@@ -21,7 +21,9 @@ namespace TaskbarWidgets
         {
             string dir = Host.AppDir;
             bool selfTest = args.Contains("--selftest"), snapshot = args.Contains("--snapshot");
-            Log.Init(Path.Combine(dir, selfTest || snapshot ? "selftest.log" : "widget.log"));
+            bool setup = args.Length == 0 && Installer.IsSetup(Assembly.GetExecutingAssembly().Location);
+            // setup runs from Downloads: keep its log out of there
+            Log.Init(setup ? Path.Combine(Path.GetTempPath(), "TaskbarWidgets-setup.log") : Path.Combine(dir, selfTest || snapshot ? "selftest.log" : "widget.log"));
             AppDomain.CurrentDomain.UnhandledException += delegate(object s, UnhandledExceptionEventArgs e)
             {
                 Log.Error("unhandled (fatal)", e.ExceptionObject as Exception);
@@ -50,9 +52,15 @@ namespace TaskbarWidgets
             if (selfTest) return SelfTest.RunTests(dir);
             if (snapshot) return SelfTest.RunSnapshot(dir, args.Contains("--live"));
 
+            // TaskbarWidgets-Setup.exe, the download for friends: install, don't run
+            if (setup) return Installer.Run();
+
             // started by an app that may end its whole process group when it closes (e.g. the Claude app
             // updating): run as an independent copy instead
             if (Detach.MoveOutIfNeeded(args)) return 0;
+
+            // the update this copy came from crashed on its last start: go back to the version before it
+            if (Updater.GoBackIfBroken(Assembly.GetExecutingAssembly().Location)) return 0;
 
             try
             {
@@ -93,12 +101,14 @@ namespace TaskbarWidgets
                 config.ReadableAgain += delegate { app.Dispatcher.BeginInvoke(new Action(Restart)); };
                 host = new Host(config, false);
                 host.Verbose = args.Contains("--verbose");
+                Updater.StartChecking();
                 host.Start();
             }
             catch (Exception e)
             {
                 Log.Error("startup", e);
                 ReleaseMutex();
+                Updater.GoBack(Assembly.GetExecutingAssembly().Location);   // only acts just after an update
                 return 1;
             }
             // signing out or shutting down: save now (a drag's save may still be waiting half a second)

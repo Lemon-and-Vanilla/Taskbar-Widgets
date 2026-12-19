@@ -5,6 +5,21 @@ Spotify, Canvas, sports, SteelSeries Sonar, Discord, Clipper, an audio visualize
 yourself), separated by thin gray lines. It works on every monitor's taskbar, including
 taskbars docked to the side.
 
+## Installing
+
+Download **[TaskbarWidgets-Setup.exe](https://github.com/Lemon-and-Vanilla/Taskbar-Widgets/releases/latest/download/TaskbarWidgets-Setup.exe)**
+and open it, then click Install. It installs for you only (no admin needed), into
+`%LOCALAPPDATA%\Programs\Taskbar Widgets`, starts with Windows, and starts with weather, system, network and
+Spotify switched on (right-click a widget → Settings for the rest).
+
+The app isn't signed, so Windows may say "Windows protected your PC" the first time: click **More info** →
+**Run anyway**. To remove it: right-click a widget, untick Start with Windows, then Quit, and delete that folder
+and the "Taskbar Widgets" shortcut in the Start menu.
+
+**Updates:** a few times a day the app asks GitHub whether there is a newer version. When there is, a small dot
+appears beside a **⋯** on the taskbar, and the right-click menu offers **Update to version N**. One click downloads
+it, keeps the old one as `TaskbarWidgets.prev.exe` and restarts. Nothing changes until you click.
+
 ## Using it
 
 - **Start it:** double-click `TaskbarWidgets.exe`, or type "Taskbar Widgets" in Start (the installed
@@ -76,6 +91,7 @@ taskbar has its own colours (`Theme` in `src\Core.cs`).
 | `fonts\` | Montserrat, the font the pop-ups use (free licence in `OFL.txt`). Without it they fall back to Segoe UI. |
 | `build.cmd` | Rebuilds the exe from `src\` and restarts it. |
 | `install.ps1` | Builds, runs the self-test, and only if it all passes (and you say yes) installs the new build where the widgets run, keeping the old one as `TaskbarWidgets.prev.exe`. |
+| `release.ps1` | Tests a build and publishes it on GitHub as a new version (the update every installed copy offers). |
 | `src\` | The source code. `src\Widgets\` holds one file per widget. |
 
 Running the checks below creates `selftest-results.txt`, `selftest.log` and a snapshot folder.
@@ -110,3 +126,4 @@ compiler understands C# 5, so newer shortcuts (`$"..."`, `?.`, `=>` members) won
   encrypted for your Windows account and only ever sent to that Canvas address.
 - **Spotify, System, Audio, SteelSeries Sonar, Discord:** read from this PC. Nothing is sent anywhere.
 - **Your own Web value widgets:** only the addresses you type in.
+- **Updates:** GitHub's list of this app's releases, read at start and every 6 hours; the request carries no personal details.
