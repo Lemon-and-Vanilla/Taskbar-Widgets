@@ -3900,6 +3900,17 @@ namespace TaskbarWidgets
             Check(Lumen.Size(30) == 32 && Lumen.Size(13) == 17 && Lumen.Size(10) == 13 && Lumen.Size(6.5) == 11, "text sizes stay on Lumen's scale (11 px at the smallest)");
             var root = (Border)Chrome.Panel(new StackPanel { Width = 300 }, 600, null);
             Check(root.Background == Lumen.Surface1 && root.CornerRadius == Lumen.RadiusLg, "pop-ups sit on Lumen's panel colour");
+            // These styles are written as XAML text, so their colours are typed a second time: they must still match the tokens.
+            Func<Brush, Color> col = b => ((SolidColorBrush)b).Color;
+            var sb = new Button { Style = Lumen.SecondaryButton }; sb.ApplyTemplate();
+            var tb = new TextBox { Style = Lumen.TextInput }; tb.ApplyTemplate();
+            var tip = new ToolTip { Style = Lumen.Tip }; tip.ApplyTemplate();
+            var sbar = new System.Windows.Controls.Primitives.ScrollBar { Style = Chrome.ScrollBarStyle }; sbar.ApplyTemplate();
+            var hover = sb.Template.Triggers.OfType<Trigger>().First(t => t.Property == UIElement.IsMouseOverProperty).Setters.OfType<Setter>().First();
+            Check(col(((Border)sb.Template.FindName("b", sb)).Background) == col(Lumen.Surface2) && col((Brush)hover.Value) == col(Lumen.Surface3)
+                && col(((Border)tb.Template.FindName("b", tb)).Background) == col(Lumen.Surface2)
+                && col(FindVisual<Border>(tip).First().Background) == col(Lumen.Surface2)
+                && col(FindVisual<Border>(sbar).First().Background) == col(Lumen.Surface3), "Lumen: buttons, inputs, tooltips and scroll bars use the same colours as the tokens");
         }
 
         static void TestFootballField()

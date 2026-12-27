@@ -14,7 +14,7 @@ function Draw([int]$size) {
     $dc.PushTransform((New-Object Windows.Media.ScaleTransform ($size / 256), ($size / 256)))
     $small = $size -le 32   # taskbar and Start sizes: only the three widgets, drawn bigger
     # tile
-    $dc.DrawRoundedRectangle((Brush '#13181b'), (New-Object Windows.Media.Pen (Brush '#2a3038'), 6), (Rect 8 8 240 240), 44, 44)
+    $dc.DrawRoundedRectangle((Brush '#161819'), (New-Object Windows.Media.Pen (Brush '#2a3038'), 6), (Rect 8 8 240 240), 44, 44)
     if ($small) {
         # centre the widgets (x 50-211, y 152-200) in the tile, 1.4 times bigger
         $g = New-Object Windows.Media.TransformGroup
@@ -25,7 +25,7 @@ function Draw([int]$size) {
     }
     else {
         # taskbar strip
-        $dc.DrawRoundedRectangle((Brush '#232a30'), $null, (Rect 28 132 200 84), 18, 18)
+        $dc.DrawRoundedRectangle((Brush '#333537'), $null, (Rect 28 132 200 84), 18, 18)
     }
     # sun (weather)
     $dc.DrawEllipse((Brush '#f6c344'), $null, (Pt 72 174), 22, 22)
@@ -41,7 +41,7 @@ function Draw([int]$size) {
         $dc.DrawLine($line, (Pt 104 152), (Pt 104 196))
         $dc.DrawLine($line, (Pt 176 152), (Pt 176 196))
         # a pop-up above the strip, as when a widget is clicked
-        $dc.DrawRoundedRectangle((Brush '#1a1f24'), (New-Object Windows.Media.Pen (Brush '#2a3038'), 5), (Rect 40 40 128 72), 14, 14)
+        $dc.DrawRoundedRectangle((Brush '#242628'), (New-Object Windows.Media.Pen (Brush '#2a3038'), 5), (Rect 40 40 128 72), 14, 14)
         $ink = New-Object Windows.Media.Pen (Brush '#9aa4b2'), 8
         $ink.StartLineCap = $ink.EndLineCap = 'Round'
         $dc.DrawLine($ink, (Pt 60 64), (Pt 140 64))

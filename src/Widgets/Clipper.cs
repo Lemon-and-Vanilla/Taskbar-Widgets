@@ -372,11 +372,11 @@ namespace TaskbarWidgets.Widgets
             // save: what the hotkey does (Clipper can save while recording, and just after a game closes)
             bool canSave = s.Kind == ClipperKind.Recording || s.Word == "Game closed";
             var label = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-            label.Children.Add(Lumen.Text(s.Seconds.Length > 0 ? "Save last " + s.Seconds + " s" : "Save a clip", canSave ? Lumen.OnAccent : Lumen.Subtle, 10.5));
+            label.Children.Add(Lumen.Text(s.Seconds.Length > 0 ? "Save last " + s.Seconds + " s" : "Save a clip", canSave ? Lumen.OnAccent : Lumen.Muted, 10.5));
             if (s.Hotkey.Length > 0)
                 label.Children.Add(new Border { BorderBrush = canSave ? Lumen.Line : Lumen.Edge, BorderThickness = new Thickness(1), CornerRadius = Lumen.RadiusMd,
                                                 Padding = new Thickness(6, 1, 6, 2), Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
-                                                Child = Lumen.Text(s.Hotkey, canSave ? Lumen.OnAccent : Lumen.Subtle, 9) });
+                                                Child = Lumen.Text(s.Hotkey, canSave ? Lumen.OnAccent : Lumen.Muted, 9) });
             var save = Button(label, canSave ? Lumen.Accent : Lumen.Surface2, canSave ? Lumen.AccentHover : null, canSave ? (Action)delegate { ClipperSource.Send(ClipperSource.SaveClip); } : null);
             save.Height = 46;
             save.Margin = new Thickness(0, 14, 0, 0);

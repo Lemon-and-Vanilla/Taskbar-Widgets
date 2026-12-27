@@ -55,7 +55,7 @@ namespace TaskbarWidgets
             "<Style xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' TargetType='ScrollBar'>"
           + "<Setter Property='Width' Value='6'/><Setter Property='MinWidth' Value='6'/><Setter Property='Margin' Value='8,26,0,2'/>"
           + "<Setter Property='Template'><Setter.Value><ControlTemplate TargetType='ScrollBar'>"
-          + "<Border Background='#232A30' CornerRadius='3'><Track x:Name='PART_Track' IsDirectionReversed='True'>"
+          + "<Border Background='#333537' CornerRadius='3'><Track x:Name='PART_Track' IsDirectionReversed='True'>"
           + "<Track.DecreaseRepeatButton><RepeatButton Command='ScrollBar.PageUpCommand' Focusable='False'><RepeatButton.Template>"
           + "<ControlTemplate TargetType='RepeatButton'><Border Background='Transparent'/></ControlTemplate></RepeatButton.Template></RepeatButton></Track.DecreaseRepeatButton>"
           + "<Track.IncreaseRepeatButton><RepeatButton Command='ScrollBar.PageDownCommand' Focusable='False'><RepeatButton.Template>"

@@ -16,7 +16,7 @@ namespace TaskbarWidgets
     {
         // ---- colour tokens ----
         public static readonly Brush
-            Bg = Theme.B("#0b0d10"), Surface1 = Theme.B("#13181b"), Surface2 = Theme.B("#1a1f24"), Surface3 = Theme.B("#232a30"),
+            Bg = Theme.B("#0b0d10"), Surface1 = Theme.B("#161819"), Surface2 = Theme.B("#242628"), Surface3 = Theme.B("#333537"),
             Edge = Theme.B("#2a3038"), EdgeStrong = Theme.B("#636d7a"),
             Ink = Theme.B("#e8ecf1"), Muted = Theme.B("#9aa4b2"), Subtle = Theme.B("#7d8794"),
             Accent = Theme.B("#204454"), AccentHover = Theme.B("#2b5d77"), AccentSoft = Theme.B("#243c7ca1"), OnAccent = Theme.B("#e6f6ff"),
@@ -117,7 +117,7 @@ namespace TaskbarWidgets
                 + "<Setter Property='Foreground' Value='#E8ECF1'/><Setter Property='CaretBrush' Value='#E8ECF1'/><Setter Property='SelectionBrush' Value='#597F88'/>"
                 + "<Setter Property='FontSize' Value='13'/><Setter Property='FocusVisualStyle' Value='{x:Null}'/>"
                 + "<Setter Property='Template'><Setter.Value><ControlTemplate TargetType='" + type + "'>"
-                + "<Border x:Name='b' Background='#1A1F24' BorderBrush='#636D7A' BorderThickness='1' CornerRadius='2'>"
+                + "<Border x:Name='b' Background='#242628' BorderBrush='#636D7A' BorderThickness='1' CornerRadius='2'>"
                 + "<ScrollViewer x:Name='PART_ContentHost' VerticalAlignment='Center'/></Border>"
                 + "<ControlTemplate.Triggers><Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='b' Property='BorderBrush' Value='#597F88'/>"
                 + "<Setter TargetName='b' Property='BorderThickness' Value='2'/></Trigger></ControlTemplate.Triggers>"
@@ -127,7 +127,7 @@ namespace TaskbarWidgets
         const string ToolTipXaml = "<Style " + Ns + "TargetType='ToolTip'><Setter Property='Foreground' Value='#E8ECF1'/><Setter Property='FontSize' Value='12'/>"
             + "<Setter Property='FontWeight' Value='Medium'/><Setter Property='HasDropShadow' Value='False'/>"
             + "<Setter Property='Template'><Setter.Value><ControlTemplate TargetType='ToolTip'>"
-            + "<Border Background='#1A1F24' BorderBrush='#2A3038' BorderThickness='1' CornerRadius='4' Padding='8,4'><ContentPresenter MaxWidth='320'>"
+            + "<Border Background='#242628' BorderBrush='#2A3038' BorderThickness='1' CornerRadius='4' Padding='8,4'><ContentPresenter MaxWidth='320'>"
             + "<ContentPresenter.Resources><Style TargetType='TextBlock'><Setter Property='TextWrapping' Value='Wrap'/></Style></ContentPresenter.Resources></ContentPresenter></Border>"
             + "</ControlTemplate></Setter.Value></Setter></Style>";
 
@@ -148,7 +148,7 @@ namespace TaskbarWidgets
         }
 
         public static Style PrimaryButton { get { return Make("primary", ButtonXaml("#204454", "#E6F6FF", "#2B5D77")); } }
-        public static Style SecondaryButton { get { return Make("secondary", ButtonXaml("#1A1F24", "#E8ECF1", "#232A30")); } }
+        public static Style SecondaryButton { get { return Make("secondary", ButtonXaml("#242628", "#E8ECF1", "#333537")); } }
         public static Style TextInput { get { return Make("input", InputXaml("TextBox")); } }
         public static Style PasswordInput { get { return Make("password", InputXaml("PasswordBox")); } }
         public static Style Tip { get { return Make("tooltip", ToolTipXaml); } }
