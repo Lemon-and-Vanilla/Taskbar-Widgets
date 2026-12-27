@@ -2768,6 +2768,8 @@ namespace TaskbarWidgets
             Check(h.PanelOpen && status() == "Idle" && has("Waiting for a game"), "…with Clipper's own words, as in its tray pop-up");
             Check(el("save") != null && el("save").Cursor == null && el("segment-on") != null && FindAll<TextBlock>(el("segment-on")).Any(t => t.Text == "Games") && has("Starts by itself when a game opens."),
                   "idle: Save can't be pressed, Games is lit and says it starts by itself");
+            Check(FindAll<TextBlock>(el("save")).Any() && FindAll<TextBlock>(el("save")).All(t => t.Foreground == Lumen.Muted),
+                  "…and its greyed-out words are Lumen's muted grey (subtle is too faint on that button's grey)");
             var sent = new List<int>();
             var opened = new List<string>();
             ClipperSource.SendHook = m => sent.Add(m);
