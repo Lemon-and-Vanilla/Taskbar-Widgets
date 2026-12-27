@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Taskbar Widgets: the new bar, first drawing</title>
+<style>
+@font-face { font-family: "Montserrat"; font-weight: 400; src: url("../../fonts/Montserrat-Regular.ttf"); }
+@font-face { font-family: "Montserrat"; font-weight: 500; src: url("../../fonts/Montserrat-Medium.ttf"); }
+@font-face { font-family: "Montserrat"; font-weight: 600; src: url("../../fonts/Montserrat-SemiBold.ttf"); }
+:root {
+  --bg: #0b0d10; --s1: #161819; --s2: #242628; --s3: #333537; --border: #2a3038;
+  --text: #e8ecf1; --muted: #9aa4b2; --line: #597f88;
+  --blue: #7cc4ff; --sun: #f6c344; --warn: #ffb547;
+  --glass: rgba(22, 24, 25, .60); --edge: rgba(255, 255, 255, .10);
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 500 13px/18px "Montserrat", "Segoe UI Variable", "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased; }
+.page { width: 1400px; padding: 24px; }
+h1 { margin: 0 0 4px; font-size: 17px; line-height: 22px; font-weight: 600; letter-spacing: -.01em; }
+.sub { margin: 0 0 24px; color: var(--muted); }
+.state { margin-bottom: 24px; }
+.cap { display: flex; align-items: baseline; gap: 8px; margin-bottom: 8px; }
+.cap b { font-size: 12px; line-height: 16px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
+.cap span, .foot { color: var(--muted); }
+.foot { margin: 8px 0 0; }
+
+/* a stand-in desktop picture, so the glass has something to sit on */
+.wall {
+  position: relative; overflow: hidden; border: 1px solid var(--border); border-radius: 6px;
+  background:
+    radial-gradient(520px 300px at 12% 110%, #1f7a8c 0%, transparent 70%),
+    radial-gradient(560px 320px at 46% -10%, #7a3fa0 0%, transparent 70%),
+    radial-gradient(520px 340px at 78% 120%, #d9772b 0%, transparent 68%),
+    radial-gradient(420px 260px at 98% 0%, #2b6fd9 0%, transparent 70%),
+    #101623;
+}
+.screen { height: 212px; }
+
+/* the bar: a 48 px row along the bottom, in three groups */
+.bar { position: absolute; left: 0; right: 0; bottom: 0; height: 48px; padding: 0 8px; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; }
+.bar.strip { background: rgba(22, 24, 25, .58); backdrop-filter: blur(22px) saturate(140%); border-top: 1px solid rgba(255, 255, 255, .07); }
+.group { display: flex; align-items: center; gap: 8px; }
+.group.right { justify-self: end; }
+
+.tile {
+  height: 40px; padding: 0 12px; display: flex; align-items: center; gap: 8px; white-space: nowrap;
+  border-radius: 8px; border: 1px solid var(--edge); background: var(--glass); backdrop-filter: blur(22px) saturate(140%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .07), 0 6px 16px rgba(0, 0, 0, .28);
+}
+.strip .tile { background: rgba(255, 255, 255, .06); backdrop-filter: none; box-shadow: none; border-color: rgba(255, 255, 255, .08); }
+.sq .tile { border-radius: 4px; }
+.tile svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.big { font-weight: 600; font-variant-numeric: tabular-nums; }
+.dim { color: var(--muted); }
+
+.bars { display: flex; align-items: flex-end; gap: 2px; height: 16px; }
+.bars i { width: 3px; border-radius: 1px; background: var(--blue); }
+
+.start { width: 40px; padding: 0; justify-content: center; }
+.start svg rect { fill: currentColor; stroke: none; }
+
+.apps { gap: 4px; padding: 0 6px; }
+.app { position: relative; width: 36px; height: 38px; display: grid; place-items: center; border-radius: 6px; }
+.ico { width: 26px; height: 26px; border-radius: 6px; display: grid; place-items: center; }
+.ico svg { width: 15px; height: 15px; stroke: #fff; }
+.app.open::after, .app.wants::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: 1px; height: 3px; border-radius: 2px; background: var(--line); }
+.app.wants::after { left: 8px; right: 8px; background: var(--warn); }
+.app.wants .ico { box-shadow: 0 0 0 2px rgba(255, 181, 71, .6); }
+
+/* the live preview is a pop-up, so it is a plain Lumen panel, not glass */
+.preview { display: none; }
+.hover .app.pointed { background: rgba(255, 255, 255, .10); }
+.hover .preview { display: block; position: absolute; left: 50%; bottom: calc(100% + 12px); transform: translateX(-50%); width: 176px; padding: 8px; border-radius: 6px; background: var(--s1); border: 1px solid var(--border); box-shadow: 0 8px 24px rgba(0, 0, 0, .45); }
+.preview b { display: block; margin-bottom: 8px; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--muted); }
+.thumb { display: block; height: 88px; padding: 8px; border-radius: 4px; background: var(--s2); border: 1px solid var(--s3); }
+.thumb i { display: block; height: 6px; margin-bottom: 6px; border-radius: 2px; background: #45484b; }
+
+.music { background: rgba(150, 84, 44, .50); border-color: rgba(255, 200, 160, .22); }
+.strip .music { background: rgba(150, 84, 44, .55); border-color: rgba(255, 200, 160, .20); }
+.art { width: 24px; height: 24px; border-radius: 4px; background: #c8632b; display: grid; place-items: center; }
+.art::after { content: ""; width: 10px; height: 10px; border-radius: 50%; background: #ffd9b8; }
+.wave { display: flex; align-items: center; gap: 2px; height: 16px; }
+.wave i { width: 2px; border-radius: 1px; background: #ffd9b8; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--warn); }
+.clock { flex-direction: column; align-items: flex-end; justify-content: center; gap: 0; padding: 0 10px; }
+.clock b { font-size: 13px; line-height: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.clock span { font-size: 12px; line-height: 16px; color: var(--muted); }
+.peek { width: 10px; padding: 0; }
+
+/* a stand-in app window; it stops where the bar starts, as real windows will */
+.win { position: absolute; left: 0; right: 0; top: 0; bottom: 48px; background: #1c1e20; }
+.win.half { right: 50%; border-right: 1px solid #000; }
+.win header { height: 28px; padding: 0 12px; display: flex; align-items: center; justify-content: space-between; background: #26282a; color: var(--muted); font-size: 12px; }
+.win header span:last-child { letter-spacing: .5em; }
+.win p { margin: 16px 16px 0; height: 8px; border-radius: 3px; background: #2f3234; }
+.note { position: absolute; top: 12px; right: 16px; color: rgba(255, 255, 255, .8); font-size: 12px; text-shadow: 0 1px 2px rgba(0, 0, 0, .6); }
+
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+.zoom { display: flex; justify-content: center; padding: 24px; }
+.zoom .group { zoom: 2.5; }
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>Taskbar Widgets: the new bar</h1>
+  <p class="sub">A first drawing to react to. Everything on the bar is a tile you can drag.</p>
+
+  <!-- the three groups of tiles, written once and reused in every picture below -->
+  <template id="tiles">
+    <div class="group left">
+      <div class="tile"><svg viewBox="0 0 24 24" style="color:var(--sun)"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg><span class="big">67°</span><span class="dim">Partly cloudy</span></div>
+      <div class="tile"><span class="dim">CPU</span><span class="bars"><i style="height:5px"></i><i style="height:9px"></i><i style="height:7px"></i><i style="height:13px"></i><i style="height:8px"></i></span><span class="big">12%</span></div>
+      <div class="tile"><svg viewBox="0 0 24 24" class="dim"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/></svg><span class="big">12:30</span></div>
+    </div>
+    <div class="group mid">
+      <div class="tile start"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><rect x="13" y="13" width="7" height="7" rx="1"/></svg></div>
+      <div class="tile apps">
+        <span class="app"><span class="ico" style="background:#3b82f6"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg></span></span>
+        <span class="app open pointed"><span class="ico" style="background:#d18a1f"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></span>
+          <span class="preview"><b>Documents</b><span class="thumb"><i style="width:40%"></i><i style="width:82%"></i><i style="width:64%"></i><i style="width:73%"></i></span></span></span>
+        <span class="app open"><span class="ico" style="background:#7c5cd6"><svg viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-8 8H4l2.5-3A8 8 0 1 1 21 12z"/></svg></span></span>
+        <span class="app wants"><span class="ico" style="background:#16a37a"><svg viewBox="0 0 24 24"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg></span></span>
+        <span class="app"><span class="ico" style="background:#c9463d"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></span></span>
+        <span class="app"><span class="ico" style="background:#566173"><svg viewBox="0 0 24 24"><path d="m5 8 4 4-4 4M12 16h7"/></svg></span></span>
+      </div>
+    </div>
+    <div class="group right">
+      <div class="tile music"><span class="art"></span><span class="big">Night Drive</span><span class="wave"><i style="height:6px"></i><i style="height:12px"></i><i style="height:16px"></i><i style="height:9px"></i><i style="height:13px"></i><i style="height:5px"></i></span></div>
+      <div class="tile"><span class="dot"></span><svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1M12 18v4"/></svg></div>
+      <div class="tile dim"><svg viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></svg><svg viewBox="0 0 24 24"><path d="M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M12 19.5h.01"/></svg><svg viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg></div>
+      <div class="tile clock"><b>9:41 PM</b><span>Sun 27 Dec</span></div>
+      <div class="tile peek"></div>
+    </div>
+  </template>
+
+  <section class="state">
+    <div class="cap"><b>1 · Desktop showing</b><span>The tiles float on their own, with your wallpaper between them. The mouse is on an app here, so its live preview shows.</span></div>
+    <div class="wall screen"><div class="bar hover" data-fill></div></div>
+    <p class="foot">Left to right: weather, system, timer · Start, your apps (short line = open, long amber line = wants you) · music in the album's colour, microphone in use, tray, clock, show desktop.</p>
+  </section>
+
+  <section class="state">
+    <div class="cap"><b>2 · A window is full-size</b><span>A strip of the same glass fills in behind the tiles, so no clear desktop peeks through.</span></div>
+    <div class="wall screen">
+      <div class="win"><header><span>A full-size window</span><span>&#8211;&#9633;&#215;</span></header><p style="width:38%"></p><p style="width:62%"></p><p style="width:51%"></p></div>
+      <div class="bar strip" data-fill></div>
+    </div>
+  </section>
+
+  <section class="state">
+    <div class="cap"><b>3 · A window snapped to one side</b><span>The same: the strip fills in as soon as any window reaches the bar.</span></div>
+    <div class="wall screen">
+      <div class="win half"><header><span>A window on the left half</span><span>&#8211;&#9633;&#215;</span></header><p style="width:58%"></p><p style="width:74%"></p><p style="width:44%"></p></div>
+      <div class="note">desktop</div>
+      <div class="bar strip" data-fill></div>
+    </div>
+  </section>
+
+  <section class="state">
+    <div class="cap"><b>Corners, enlarged</b><span>Windows offers these two sizes for real glass tiles. Which is your "smooth square"?</span></div>
+    <div class="pair">
+      <div>
+        <div class="wall zoom"><div class="group" data-pick></div></div>
+        <p class="foot">A · softer corners</p>
+      </div>
+      <div class="sq">
+        <div class="wall zoom"><div class="group" data-pick></div></div>
+        <p class="foot">B · squarer corners</p>
+      </div>
+    </div>
+  </section>
+
+  <p class="foot">Not to scale: your real screens are much wider, so the three groups sit further apart. The glass here is imitated; the real kind was tested on your PC.</p>
+</div>
+<script>
+  // Fill every bar from the one set of tiles, and the two close-ups with the weather tile and the Start tile.
+  const tiles = document.getElementById('tiles').content;
+  document.querySelectorAll('[data-fill]').forEach(bar => bar.append(tiles.cloneNode(true)));
+  document.querySelectorAll('[data-pick]').forEach(g => g.append(tiles.querySelector('.left .tile').cloneNode(true), tiles.querySelector('.start').cloneNode(true)));
+</script>
+</body>
+</html>
