@@ -96,6 +96,8 @@ millisecond. Limits:
   does not.
 - If the window being shown moves to another screen while the miniature exists, the miniature
   goes blank or shows a displaced piece. Making it again cures it every time.
+- A window that is already on the other screen when the miniature is made shows right and
+  stays live (tried with test windows of our own).
 
 **Tray icons (2026-12-28).** A hidden stand-in window with the taskbar's class name, made
 topmost, became the window apps find when they look for the taskbar, and stayed that for 13
@@ -141,8 +143,8 @@ app marked as running on the second screen's taskbar.
   notification balloon.
 - Step 4: previews of minimized windows and of windows that forbid being captured; many
   previews at once; a window dragged to the other screen by hand; a card on one screen
-  showing a window that is on the other (seen right only just after the miniature was made
-  again); reading which app uses the mic or camera; reading a colour from the album art.
+  showing a real app's window that is on the other (it worked with test windows of our
+  own); reading which app uses the mic or camera; reading a colour from the album art.
 - Step 5: the owner's other PC, and so another Windows build.
 
 ## Approaches
@@ -232,7 +234,8 @@ that tile has one remembered place on one screen.
 - Right-click menus, Settings and pop-ups stay as they are, with three changes for the
   tiles that every screen has: the menu's list of widgets names each of them once, "Move
   to" another screen is not offered on them, and "Reset layout" puts each copy back on its
-  own screen. The ⋯ handle shows, as today, only when nothing else is on any bar.
+  own screen. The ⋯ handle shows as today: when nothing else is on any bar, and while an
+  update waits.
 
 **On every screen, or once.** Start, the apps list and the clock are on every screen. The
 owner chose an apps list and a clock on every screen, as Windows has; Start goes with the
@@ -536,8 +539,9 @@ could not be tried there is written into `KNOWN-ISSUES.md`.
   (`Native.IsTaskbarAt`), so with the taskbar hidden it would ignore every click.
   `Native.IsTaskbarWindow` has more callers, in `src/Native.cs` and in `Host.Tick`.
 - `Host.Tick` skips its full-screen check whenever Windows' taskbar is set to auto-hide
-  (`Native.TaskbarAutoHides`). The new bar sets exactly that, so its stepping aside needs
-  its own check.
+  (`Native.TaskbarAutoHides`). The new bar sets exactly that when it uses the auto-hide
+  way, and either way Windows' taskbar is hidden, so its stepping aside needs a check of
+  its own.
 - A widget today gets one call for a click, `Widget.OnClick()`, with no position, no
   middle or right button and no hover. The Apps and Tray tiles need all four.
 - `Config.WithoutPlaces` (`src/Core.cs`) strips a layout's places when it is copied to
