@@ -2,8 +2,9 @@
 
 Written 2026-12-28. Status: **waiting for the owner's OK. Nothing is built before that.**
 
-The picture that goes with this text is `docs/new-bar/first-drawing.png`. One part of it has
-changed since (the preview card, see "Live previews").
+The picture that goes with this text is `docs/new-bar/first-drawing.png`. Two parts of it
+have changed since: the preview card (see "Live previews"), and the network symbol, which
+moves out of the tray into a Quick settings tile of its own.
 
 ## What it is and why
 
@@ -26,8 +27,8 @@ functions as today, but finished.
 3. The look: tiles of frosted glass with small rounded corners, floating on their own while
    the desktop shows; a strip of glass fills in behind them when a window reaches the bar.
 4. Today's widgets, pop-ups, Settings, profiles, updates and saving keep working unchanged.
-5. New tiles so the bar can replace the taskbar: Start button, apps, tray icons, clock, show
-   desktop.
+5. New tiles so the bar can replace the taskbar: Start button, apps, tray icons, clock,
+   quick settings, show desktop.
 6. Taken from the bar the owner tried for ideas: an app's icon lights up when it wants
    attention, middle-click an app, drag to reorder apps, live window previews, the music tile
    takes its colour from the album art, a light when the mic or camera is in use, a timer,
@@ -116,11 +117,17 @@ seconds without Windows taking the place back. Findings:
   taskbar is hidden; glass over the moving wallpaper and a glass strip behind glass tiles;
   Windows' real Start menu (only its search panel was seen); clicking a real app's tray
   icon, where its menu opens, and the older click format; showing Windows' taskbar for a
-  few seconds and hiding it again ("Peek") while everything else runs.
-- Step 1: a full-screen game or video; a scaling other than 100 %.
+  few seconds and hiding it again ("Peek") while everything else runs; an app that shows
+  progress on its taskbar icon while the stand-in is first.
+- Step 1: a full-screen game or video; a scaling other than 100 %; Windows' shell
+  restarting while the bar is on.
+- Step 2: reading the apps pinned to Windows' taskbar; an app asking for attention.
 - Step 3: apps that ignore the broadcast; the question apps ask about where their icon is
-  (it never arrived during the test).
-- Step 4: previews of minimized windows and of windows that forbid being captured.
+  (it never arrived during the test); an app that runs as administrator; an app's
+  notification balloon.
+- Step 4: previews of minimized windows and of windows that forbid being captured; many
+  previews at once; a window dragged to the other screen by hand; reading which app uses
+  the mic or camera; reading a colour from the album art.
 - Step 5: the owner's other PC, and so another Windows build.
 
 ## Approaches
@@ -227,8 +234,11 @@ and only open them from the bar.
 
 - The list is the windows Windows' own taskbar would show, grouped by app. The rule for which
   windows count was checked against the real taskbar on the owner's PC.
-- Pins start as a copy of the apps pinned to Windows' taskbar and are ours from then on.
-  They are kept per PC, in a file of their own beside the settings file, not inside it.
+- Pins start as a copy of the apps pinned to Windows' taskbar, as far as those can be read
+  (not tested), and are ours from then on. They are kept per PC, in a file of their own
+  beside the settings file, not inside it.
+- An app with several windows: a left click shows its preview cards to pick from. Until
+  step 4 exists, it shows a plain Lumen list of the window titles.
 - The apps tile lists the windows on every screen (see "One of each").
 - Known limit: Win+1, Win+2 and so on still follow Windows' own hidden pin order.
 
@@ -249,8 +259,14 @@ Changed from the first drawing, because of the test:
 
 - A hidden stand-in window sits first in line. It lives on a thread of its own that does
   nothing else, so an app waiting for an answer is never held up by our drawing.
-- Every message is passed on to Windows unchanged. Icon messages are also copied into our
-  own list, which the Tray tile draws.
+- Every message is passed on to Windows unchanged, with a time limit so a busy Windows
+  shell cannot hang us (the test used 3 seconds). Icon messages are also copied into our own
+  list, which the Tray tile draws.
+- Apps that show progress or a badge on their taskbar icon look up a second window through
+  a property on the taskbar window ("TaskbandHWND"). The stand-in carries the same property,
+  pointing at Windows' own, so those apps keep talking to Windows. This is known from
+  reading only, and another replacement's notes say such apps crashed at start until it
+  dealt with this, so step 0 tries it before anything is built.
 - What the app is told: yes to an add (a known icon is updated instead); for anything else,
   yes if we hold the icon or Windows said yes. An app is never told no about something that
   worked. This is new: in the test Windows' answer was passed back as it came, and the
@@ -268,7 +284,9 @@ Changed from the first drawing, because of the test:
 for a few seconds, on top of ours, then hides it again. It is the way out for anything our
 bar does not do: an app that never registered its icon with us (the icon is still in
 Windows' tray), a list of recent files, a progress bar. Whether such a missing icon can be
-found more directly is not known; reading Windows' tray from outside is not planned.
+found more directly is not known; reading Windows' tray from outside is not planned. How
+the peek is done follows from step 0 (a taskbar in auto-hide mode may only stay up while
+the pointer is on it).
 
 ### Taking over and giving back
 
@@ -288,6 +306,9 @@ found more directly is not known; reading Windows' tray from outside is not plan
   auto-hide, Windows' taskbar would be left in its own auto-hide mode, which Windows'
   Settings can switch back. If hiding alone is enough, a restart undoes everything.
 - At every start: if the file says we hid the taskbar and the new bar is off, give it back.
+- The file is written once, when it does not exist yet, and deleted only after the taskbar
+  has been given back. A start that finds the file never records again: what it would
+  record is our own hidden taskbar, and giving that "back" would leave it hidden.
 - If the first taskbar window belongs to another program (another replacement is running),
   the bar refuses to turn on and says why. The taskbar's state is never recorded then.
 - If Windows' shell restarts: hide again, hold the space again, put the stand-in back, ask
@@ -318,7 +339,9 @@ found more directly is not known; reading Windows' tray from outside is not plan
   never just the first one with that class name. Today's code does the latter (known issue
   17); with our own stand-in running it would find itself.
 - The stand-in never touches Windows' taskbar window or its place in the stack. It only
-  raises itself.
+  raises itself, and only above Windows' own taskbar window. If another program's taskbar
+  window takes first place while the bar is on, the bar does not fight for it: it turns
+  itself off, gives the taskbar back and says why.
 - Before the stand-in is removed, it steps behind Windows' taskbar window and waits a few
   seconds, so programs that attached windows to it can move back.
 - Broadcasts from other programs are not passed on (Windows receives them itself).
@@ -349,6 +372,8 @@ anything is built:
 - tiles on the strip: glass on glass, or plain tiles on a glass strip;
 - glass over the moving wallpaper; the pointer on the bottom edge;
 - the real Start menu from our Start tile;
+- a file copy in Windows' file manager, which shows progress on its taskbar icon, started
+  while the stand-in is first;
 - one real tray icon of the owner's choosing: left click, right click, where the menu
   opens, in both click formats if both exist among the owner's icons.
 
@@ -357,10 +382,11 @@ this document.
 
 **Step 1: the bar.** The switch, taking over and giving back with the guard, today's widgets
 as glass tiles that can be moved anywhere, the strip, stepping aside, and the Start, Clock,
-Quick settings and Show desktop tiles. Done when: the owner can turn it on, move tiles on both screens,
-turn it off, and Windows' taskbar is as before; force-closing the program gives the taskbar
-back; the bar steps aside for a full-screen game or video and comes back after it; the
-self-test passes in all three number formats. The owner is asked to switch one
+Quick settings and Show desktop tiles. Done when: the owner can turn it on, move tiles on
+both screens, turn it off, and Windows' taskbar is as before; force-closing the program
+gives the taskbar back; after Windows' shell is restarted once from Task Manager the bar is
+back by itself; the bar steps aside for a full-screen game or video and comes back after
+it; the self-test passes in all three number formats. The owner is asked to switch one
 screen's scaling for a minute so a scaling other than 100 % is seen once; if they would
 rather not, it is written into `KNOWN-ISSUES.md` as untested.
 
@@ -375,8 +401,9 @@ correct after the bar is turned off.
 From here the bar can be used all day.
 
 **Step 4: previews and the extras.** Live previews, the music tint, the in-use light, the
-timer. Done when: a preview shows for an open window, a minimized one and one on the other
-screen, and what a window that forbids capture shows is written down.
+timer. Done when: a preview shows for an open window, a minimized one, one on the other
+screen and one dragged there while its card is open, and what a window that forbids capture
+shows is written down.
 
 **Step 5: for friends.** Wording in Settings, the notes, and a release when the owner says
 "release". Before that the bar is tried on the owner's other PC if it runs Windows 11; what
@@ -421,8 +448,25 @@ could not be tried there is written into `KNOWN-ISSUES.md`.
   state first, then `SWP_SHOWWINDOW`. Space: `ABM_NEW`, `ABM_QUERYPOS`, `ABM_SETPOS`;
   `ABM_REMOVE` to let go.
 - Previews: `DwmRegisterThumbnail` and `DwmUpdateThumbnailProperties`.
-- Today's code that assumes a taskbar window: `Native.Taskbar()` and its callers in
-  `src/Host.cs` (start, opening a bar's window, `RefreshBars`, `Follow`).
+- The stand-in as tested: a hidden top-level window of class `Shell_TrayWnd`, extended style
+  topmost and tool window, style pop-up, at the real taskbar's rectangle, with a hidden
+  child of class `TrayNotifyWnd` at the real one's rectangle; made topmost once. Messages
+  were passed on with `SendMessageTimeout` (abort if hung, 3 s). The broadcast is
+  `SendNotifyMessage(HWND_BROADCAST, RegisterWindowMessage("TaskbarCreated"), 0, 0)`.
+- Which windows Windows' taskbar shows, checked against the real one on the owner's PC:
+  visible, not cloaked, no owner unless it has the app-window style, and not a tool window.
+  Crisp app icons come from `IShellItemImageFactory` on `shell:AppsFolder\<app id>` or on
+  the program's path; this works from C# 5.
+- Today's code that assumes a taskbar window, all in `src/Host.cs`: `Start`, `OpenWindow`
+  (the strip's owner), `RefreshBars`, `Follow`, `IsOverSection`, `UpdateHover`, `BeginHold`
+  and `EndHold`, through `Native.Taskbar()` and `Native.IsTaskbarAt`.
+- `Host.Tick` skips its full-screen check whenever Windows' taskbar is set to auto-hide
+  (`Native.TaskbarAutoHides`). The new bar sets exactly that, so its stepping aside needs
+  its own check.
+- A widget today gets one call for a click, `Widget.OnClick()`, with no position, no
+  middle or right button and no hover. The Apps and Tray tiles need all four.
+- `Config.WithoutPlaces` (`src/Core.cs`) strips a layout's places when it is copied to
+  another PC, by key name. The new bar's places must be stripped there too.
 
 ## Left to the builder
 
