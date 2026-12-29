@@ -1,7 +1,8 @@
 # The new bar: design
 
 Written 2026-12-28; changed 2026-12-29, when the owner chose an apps list and a clock on
-every screen. Status: **waiting for the owner's OK. Nothing is built before that.**
+every screen. Status: **the owner said yes to this design on 2026-12-29.** The build plan
+for steps 0 and 1 is `docs/superpowers/plans/2026-12-29-new-bar-steps-0-and-1.md`.
 
 The picture that goes with this text is `docs/new-bar/first-drawing.png`. It shows one
 screen. Two parts of it have changed since: the preview card (see "Live previews"), and the
@@ -600,7 +601,8 @@ could not be tried there is written into `KNOWN-ISSUES.md`.
 
 The owner decided on 2026-12-29: an apps list and a clock on every screen, as Windows has.
 None of the points below was decided by the owner. Say so if any is wrong. Points 5 and 15
-to 18 follow from that decision and are new.
+to 18 follow from that decision and are new. Points 19 to 22 come from the build plan
+(2026-12-29).
 
 1. Corners: the softer size by default, the squarer one as a setting.
 2. Glass on the bar only; pop-ups stay flat Lumen.
@@ -630,6 +632,15 @@ to 18 follow from that decision and are new.
     the owner's answer this text said a screen without tiles has no bar.)
 18. If Windows cannot open Start on the screen that was clicked, only the main screen gets
     a Start tile, and it stays there.
+19. Turning the new bar on or off restarts the program: about a second later the other
+    look is up.
+20. Whether the new bar is on is kept on each PC by itself, outside the settings file the
+    two PCs share. Turning it on on one PC never turns it on on the other.
+21. `TaskbarWidgets.exe --restore` also turns the new bar off on that PC, so Windows'
+    taskbar stays back until the owner turns the bar on again.
+22. When the new bar cannot start, or has to stop while it is on (another taskbar program
+    took first place, or the helper that brings Windows' taskbar back could not be
+    started), it turns itself off on that PC, and Settings opens to say why.
 
 ## Questions a fresh reader raised (2026-12-28)
 
