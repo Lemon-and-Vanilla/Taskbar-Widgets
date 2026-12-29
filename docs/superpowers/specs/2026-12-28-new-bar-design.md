@@ -184,7 +184,7 @@ that tile has one remembered place on one screen.
    with its own place, added and removed while the program runs. Start, Apps and Clock get
    one copy per screen. The list of windows, the pins and their order are kept once, and
    every copy draws from them. Each copy's place is one more ordinary entry in the settings
-   file, so nothing about saving changes.
+   file, so the code that saves and merges settings is not touched.
 2. One widget drawn on several screens. Every widget, and the code that places, drags and
    saves tiles, assumes one picture in one place. All of it would have to change.
 3. A picture of the main screen's tile repeated on the other screens. A copy could not
@@ -221,14 +221,18 @@ that tile has one remembered place on one screen.
 - A tile is what today's code calls a section: one widget or a group of widgets. Today's
   grey divider lines go away; the gaps between tiles do that job.
 - Each tile is held by its nearest anchor: the left edge, the centre or the right edge of
-  its screen. A tile held left grows to the right, one held right grows to the left, and one
-  held in the centre stays centred. The anchor is picked from where the tile is dropped
-  (left third, middle, right third). This keeps the clock at the right end and the apps
-  centred while they change width.
+  its screen. A tile held left grows to the right and one held right grows to the left. The
+  tiles held in the centre are centred together, as one row in their order: Start and the
+  apps list stay side by side, and the pair stays centred while the list changes width. The
+  anchor is picked from where the tile is dropped (left third, middle, right third). This
+  keeps the clock at the right end and the apps centred.
 - Tiles never overlap: a growing tile pushes its neighbours, as today.
 - The new bar keeps its own remembered places, separate from today's strip, so switching
   back and forth loses nothing. Places are per PC and per screen, as today.
-- Right-click menus, the ⋯ handle on an empty bar, Settings and pop-ups stay as they are.
+- Right-click menus, Settings and pop-ups stay as they are, with three changes for the
+  tiles that every screen has: the menu's list of widgets names each of them once, "Move
+  to" another screen is not offered on them, and "Reset layout" puts each copy back on its
+  own screen. The ⋯ handle shows, as today, only when nothing else is on any bar.
 
 **On every screen, or once.** Start, the apps list and the clock are on every screen. The
 owner chose an apps list and a clock on every screen, as Windows has; Start goes with the
@@ -241,14 +245,15 @@ like.
 **Which screens have a bar.** Every screen that Windows gives a taskbar, as with today's
 strip: Windows' own setting for showing the taskbar on all displays still decides. The bar
 is there even when no tile is left on that screen. It then holds its space empty, and the
-strip still fills in under a window.
+strip still fills in under a window. Such a bar has nothing to click; the menu is reached
+from a tile on another screen.
 
 **When a bar is full.** Each screen fits its own tiles. The apps list is the one that gives
 way: it shows as many icons as fit and puts the rest behind a "more" button, down to three
 icons. Start, the apps list and the clock, and the tray on the screen that holds it, are
 placed first and are never pushed off. If the other tiles still do not fit, the last ones
-are left out and the ⋯ menu says which and why, in place of today's behaviour of running
-off the right edge.
+are left out and the right-click menu of any tile says which and why, in place of today's
+behaviour of running off the right edge.
 
 ### New tiles
 
@@ -265,8 +270,9 @@ off the right edge.
 
 Where Windows opens its Start menu and its panels when the tile that was clicked is on
 another screen is not known yet (step 0). If Windows cannot be made to open Start on the
-screen that was clicked, the Start tile is shown on the main screen only. A clock on
-another screen always shows the time; its click opens the panel wherever Windows puts it.
+screen that was clicked, the Start tile is shown on the main screen only and stays there.
+A clock on another screen always shows the time; its click opens the panel wherever
+Windows puts it.
 
 The music tile takes its glass tint from the album art. Windows' volume icon arrives as a
 tray icon; it has no click of its own to pass on, so clicking it opens Windows' quick
@@ -437,21 +443,24 @@ this document.
 **Step 1: the bar.** The switch, taking over and giving back with the guard, today's widgets
 as glass tiles that can be moved anywhere, the strip, stepping aside, tiles that every
 screen has its own copy of, and the Start, Clock, Quick settings and Show desktop tiles.
-Done when: the owner can turn it on, see Start and the clock on both screens, move tiles
-on both screens, turn it off, and Windows' taskbar is as before; each screen's Start and
-clock are where the owner left them after the program is started again; force-closing the
-program gives the taskbar back; after Windows' shell is restarted once from Task Manager
-the bar is back by itself; the bar steps aside for a full-screen game or video and comes
-back after it; the self-test passes in all three number formats. The owner is asked for
-two things that take a minute each: to switch one screen's scaling, so a scaling other
-than 100 % is seen once, and to switch the second screen off and on in Windows' display
+Done when: the owner can turn it on, see the clock on both screens (and Start on both,
+unless step 0 found that Windows opens it on the main screen only), move tiles on both
+screens, turn it off, and Windows' taskbar is as before; each screen's copies are where
+the owner left them after the program is started again; force-closing the program gives
+the taskbar back; after Windows' shell is restarted once from Task Manager the bar is back
+by itself; the bar steps aside for a full-screen game or video and comes back after it;
+the self-test passes in all three number formats. The owner is asked for two things that
+take a minute each: to switch both screens to one other scaling, so a scaling other than
+100 % is seen once, and to switch the second screen off and on in Windows' display
 settings. Whichever they would rather not do is written into `KNOWN-ISSUES.md` as
 untested.
 
 **Step 2: apps.** The Apps tile with pins, open windows, attention, the three clicks and
 reordering. Done when: every window Windows' taskbar would show is on the list on both
 screens, switching works from either, and an order changed on one screen shows on the
-other.
+other; the pins were copied from Windows' taskbar, or this document says why they could
+not be read; and a window that asks for attention lights up its icon (tried with a test
+window of our own).
 
 **Step 3: tray.** The stand-in, the Tray tile and "Peek at Windows' taskbar". Done when:
 the owner has compared our tile with Windows' own tray through the peek and every missing
@@ -462,7 +471,9 @@ From here the bar can be used all day.
 **Step 4: previews and the extras.** Live previews, the music tint, the in-use light, the
 timer. Done when: a preview shows for an open window, a minimized one, one on the other
 screen and one dragged there while its card is open, and what a window that forbids capture
-shows is written down.
+shows is written down; the music tile takes its colour from the art of a track that is
+playing; the in-use light comes on while the mic is in use and names the app; the timer
+counts down and can be paused and reset.
 
 **Step 5: for friends.** Wording in Settings, the notes, and a release when the owner says
 "release". Before that the bar is tried on the owner's other PC if it runs Windows 11; what
@@ -473,8 +484,8 @@ could not be tried there is written into `KNOWN-ISSUES.md`.
 - Pure rules get self-test checks: anchors and pushing, when the strip shows, decoding
   tray messages (built by the test itself, no real data), what an app is told, both click
   formats, grouping windows into apps, when the taskbar is given back, and which copy of a
-  tile goes to which screen (a screen added, a screen gone, places stripped for another
-  PC).
+  tile goes to which screen (a screen added, a screen gone, the main display changed,
+  "Reset layout", places stripped for another PC).
 - Windows that stand in for the taskbar or tray in tests use their own class names.
 - Pictures of the new tiles are added to `--snapshot`.
 - Each step lists what must be checked by hand on the owner's PC, because the real taskbar
@@ -518,16 +529,24 @@ could not be tried there is written into `KNOWN-ISSUES.md`.
   visible, not cloaked, no owner unless it has the app-window style, and not a tool window.
   Crisp app icons come from `IShellItemImageFactory` on `shell:AppsFolder\<app id>` or on
   the program's path; this works from C# 5.
-- Today's code that assumes a taskbar window, all in `src/Host.cs`: `Start`, `OpenWindow`
-  (the strip's owner), `RefreshBars`, `Follow`, `IsOverSection`, `UpdateHover`, `BeginHold`
-  and `EndHold`, through `Native.Taskbar()` and `Native.IsTaskbarAt`.
+- Today's code that assumes a taskbar window. In `src/Host.cs`: `Start`, `OpenWindow` (the
+  strip's owner), `RefreshBars`, `Follow`, `IsOverSection`, `UpdateHover`, `BeginHold` and
+  `EndHold`, through `Native.Taskbar()` and `Native.IsTaskbarAt`. In `src/MouseHook.cs`:
+  the click hook acts on a press only when the taskbar is the window under the pointer
+  (`Native.IsTaskbarAt`), so with the taskbar hidden it would ignore every click.
+  `Native.IsTaskbarWindow` has more callers, in `src/Native.cs` and in `Host.Tick`.
 - `Host.Tick` skips its full-screen check whenever Windows' taskbar is set to auto-hide
   (`Native.TaskbarAutoHides`). The new bar sets exactly that, so its stepping aside needs
   its own check.
 - A widget today gets one call for a click, `Widget.OnClick()`, with no position, no
   middle or right button and no hover. The Apps and Tray tiles need all four.
 - `Config.WithoutPlaces` (`src/Core.cs`) strips a layout's places when it is copied to
-  another PC, by key name. The new bar's places must be stripped there too.
+  another PC (a PC the file has not seen starts from a copy). It removes exactly `x`, `y`,
+  `auto`, `autoy` and `monitor` from entries whose key starts with `section:`. The new
+  bar's places must not travel either. Two ways: keep them in entries and under names this
+  code already cleans, with anything else (the anchor) harmless once the place is gone; or
+  add the new names to it, which is a change to the settings code and gets the review the
+  project's rules ask for.
 - Why a widget is in one place today: `Widget.View` builds its picture once and keeps it
   (`src/Widget.cs`); a tile is one `section:<Plugin>` entry with one place and one screen
   (`LayoutKey`, `X` and `Monitor` of `SectionView` in `src/Windows.cs`); `Host.BarOf`
@@ -536,11 +555,21 @@ could not be tried there is written into `KNOWN-ISSUES.md`.
 - The pattern for copies: a custom widget is a tile of its own because its `Plugin` is its
   own id (`src/Widgets/Custom.cs`), and the host adds and removes them while running
   (`SaveCustom`, `DeleteCustom`).
-- A copy's key is numbered and never holds a screen's name. The first copy is the main
-  screen's. Every further copy names its screen in its entry's `monitor` value, as a moved
-  section does today, and one without it goes to a screen that has no copy yet. This keeps
-  `Config.WithoutPlaces` working unchanged and keeps screen names out of keys that travel
-  to another PC.
+- A copy's key is numbered and never holds a screen's name, so no screen name travels to
+  another PC in a key. A copy names its screen in its entry's `monitor` value, as a moved
+  section does today (nothing there means the main screen), and `Config.WithoutPlaces`
+  removes that value like any section's.
+- Which copy shows on which screen is one pure rule, run at start and whenever the screens
+  change. (1) A copy keeps the screen it names, if that screen is there and no
+  lower-numbered copy has it. (2) Every screen still without a copy takes a copy left over
+  from (1), lowest number first, and that copy's entry then names its new screen. (3) A
+  new copy is made only when none is left over. (4) A copy that is still left over is
+  kept but not shown, so its place is there when its screen comes back. The rule must give
+  every screen exactly one copy after the main display is changed, after a screen comes
+  back under another name, after "Reset layout" and with a layout made on another PC.
+- The menu code that copies touch, in `src/Host.cs`: `BuildMenu` lists every widget under
+  "Show on taskbar" and offers "Move to" another screen for every section, and
+  `ResetLayout` clears every section's `monitor` value.
 - On or off is saved under each widget's own id (`Host.IsItemEnabled`). Copies need ids
   and plugin names of their own, so a per-screen tile's switch and settings must be read
   from one shared entry.
@@ -596,7 +625,7 @@ to 18 follow from that decision and are new.
 17. Every screen with a Windows taskbar has a bar, even with no tiles left on it. (Before
     the owner's answer this text said a screen without tiles has no bar.)
 18. If Windows cannot open Start on the screen that was clicked, only the main screen gets
-    a Start tile.
+    a Start tile, and it stays there.
 
 ## Questions a fresh reader raised (2026-12-28)
 
