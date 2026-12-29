@@ -539,18 +539,27 @@ Rules, for either answer:
 - `GiveBack(true)` (`--restore`, and the two cases below): the same, also without a note.
 - `Tick` and `GiveBack` never run at the same time (one lock).
 - `Begin`: one tick at a time; an exception in a tick is logged and the next tick runs.
-  Each tick: if the switch is off, the reason is "the new bar was switched off"; else if
-  `ForeignFirst()`, "another taskbar program is running"; else `Tick()`. On a reason the
-  timer stops, the taskbar is given back there and then on the timer's thread, and
-  `mustStop(reason)` is called once. So the taskbar comes back even when the program's
-  own thread is stuck. The give-back is `GiveBack(true)` for the first reason and
+  A timer tick does all its work, reading the four functions included, while holding
+  that lock, and only while the timer is marked running: if the switch is off, the
+  reason is "the new bar was switched off"; else if `ForeignFirst()`, "another taskbar
+  program is running"; else `Tick()`. On a reason it clears the mark, gives the taskbar
+  back there and then on the timer's thread, lets the lock go and calls
+  `mustStop(reason)` once. So the taskbar comes back even when the program's own thread
+  is stuck. The give-back is `GiveBack(true)` for the first reason and
   `GiveBack(false)` for the second. The first: `--restore` runs in another process, and
   can delete the note between a tick's look at the switch and its hide; then nothing else
   would ever show the taskbar again. The second: windows that another taskbar program hid
   are not ours to show.
-- `End`: stops the timer, then gives back: `GiveBack(true)` if the timer was running (for
-  the same reason), `GiveBack(false)` if it was not (a start that failed may have found
-  an old note). A tick that begins after `End`, or after a stop, does nothing.
+- `End` takes the lock, clears the mark and gives back: `GiveBack(true)` if the timer was
+  running (for the same reason), `GiveBack(false)` if it was not (a start that failed may
+  have found an old note). So a tick that was under way when `End` was called has
+  finished before `End`'s give-back, and one that comes later finds the mark cleared and
+  does nothing. Without this a late tick could hide the taskbar again after it was given
+  back, and in the self-test it could do so to the real one, once the real functions are
+  back in place.
+- `mustStop` is never called with the lock held, and whatever it does on the program's
+  own thread is posted there, never waited for: `End` may be waiting for the lock on
+  that thread.
 
 In the self-test the "taskbar" windows belong to the test's own thread. What the timer
 asks for happens only once the test pumps messages, so those checks wait for the state
@@ -567,7 +576,10 @@ from the note first when the state now differs from it. With a note that cannot 
 it clears the auto-hide bit (the commonest state before). With no taskbar window there is
 no shell to give the state back to: it does nothing and keeps the note, the guard tries
 again once a second for up to a minute, and after that the next start gives back. Without
-a note (`GiveBack(true)`) it leaves the state alone. Two more members,
+a note (`GiveBack(true)`) it leaves the state alone. `GetState` and `SetState` are calls
+into the shell and wait for it, so on this path `End` waits for the lock no longer than
+2 seconds; when that runs out it clears the mark without the lock and leaves the
+give-back to the guard. Two more members,
 `HoldSpace(IntPtr window, RECT bar)` (`ABM_NEW`, `ABM_QUERYPOS`, `ABM_SETPOS`, bottom
 edge) and `ReleaseSpace(IntPtr window)` (`ABM_REMOVE`). Only a run that took over holds
 space: the host calls `HoldSpace` for a bar's strip window when its rectangle is first
@@ -660,9 +672,10 @@ Check((state & 1) == 0, "a note that cannot be read: auto-hide is switched off r
 
 - [ ] **Step 2: Build, see it stop at `Takeover`.**
 - [ ] **Step 3: Write `Takeover`** to the rules above, for the answer in row a. At the end
-      of `TestTakeover`, in a `finally`: stop the timer, delete the note, put the four
-      real functions back and close the two test windows. (A note left behind with the
-      real functions in place could reach the real taskbar from a later check.)
+      of `TestTakeover`, in a `finally`, in this order: `Takeover.End()` (it waits for a
+      tick that is under way), delete the note, put the four real functions back, close
+      the two test windows. (A late tick, or a note left behind, with the real functions
+      in place could reach the real taskbar.)
 - [ ] **Step 4: Run the check every task ends with.**
 - [ ] **Step 5: Commit** `Taskbar Widgets: one place hides Windows' taskbar and gives it back, and hides nothing it has not written down`
 
@@ -1135,8 +1148,9 @@ Rules:
 - **If row d says no:** tiles are click-through as today's strip is, `MouseHook` runs in
   bar mode too and hit areas are published as today. Wherever today's code asks "is the
   taskbar under the pointer" (`Native.IsTaskbarAt` in the hook, in `IsOverSection` and in
-  `UpdateHover`), bar mode asks "is no pop-up or menu of ours under it"
-  (`!Native.IsOurWindowAt(p)`; a click-through tile is never what that finds).
+  `UpdateHover`), bar mode asks "is no window of ours under it, a bar's strip window
+  aside". A click-through tile is never the window found at a point; a strip that is on
+  is, and it must not stop the clicks on its own tiles.
 - `Start` in bar mode, with real windows: no `MouseHook`.
 - `Follow` in bar mode, in place of today's body. With no `bar.Tray` right now it changes
   nothing. Otherwise it sets for its bar:
@@ -1630,8 +1644,9 @@ TurnOff(why):         Takeover.GiveBack(false); BarSwitch.Set(false); BarSwitch.
 6. Only when `barMode`, after `host.Start()` so the tiles are up first:
    `host.TookOver = true`; "Start with Windows" is switched on if it is off (only for a
    file named `TaskbarWidgets.exe`, as `Startup.FixPath` does it); then
-   `Takeover.Begin(reason => …)`. Its callback goes to the UI thread and writes the
-   reason to the log; for any reason but "the new bar was switched off" it also does
+   `Takeover.Begin(reason => …)`. Its callback is posted to the UI thread, never waited
+   for, and writes the reason to the log; for any reason but "the new bar was switched
+   off" it also does
    `BarSwitch.Set(false)` and `BarSwitch.LeaveNotice(reason)`; then `Program.Restart`.
 
 `Program.Restart` does nothing when a restart is already under way (turning the switch
@@ -1644,6 +1659,14 @@ Every way out gives the taskbar back before anything else:
 - The `catch` around start-up and the handler for a fatal unhandled exception each call
   `Takeover.End()`: a start that failed gives back what an earlier run left hidden. The
   guard covers what these cannot.
+- A bar start that throws must not fail the same way at every sign-in, with Settings
+  inside a program that never came up. So when `barMode` was set, the `catch` around
+  start-up also does `BarSwitch.Set(false)` and
+  `BarSwitch.LeaveNotice("it could not start")`, and, unless `Updater.GoBack` has just
+  started the version before (it answers true then), starts the program's own file once
+  more with `--restarted` before it returns. That copy comes up as today's strip, with
+  the reason in Settings. A strip start that throws ends as today, so this cannot go
+  round twice.
 - Signing out or shutting down gives nothing back: a sign-out that someone cancels would
   leave Windows' taskbar and ours both up. Nothing needs it either. The next sign-in
   starts Windows' shell afresh, and the program, which starts with Windows while the bar
@@ -1712,10 +1735,12 @@ Check(!startup && ByTag<UiToggle>(bv.Root, "toggle:startup").On, "…and in Sett
 - [ ] **Step 4: Run the check every task ends with.**
 - [ ] **Step 5: Read `Program.Main` once more against the list above,** line by line:
       nothing is hidden before the guard runs; every way out ends in `Takeover.End()`;
-      every start where the bar does not come up gives back. Then give `src/Program.cs`,
-      `src/Bar/Takeover.cs` and this task's text to a `reviewer` agent with one question:
-      name a way the program can end, or fail to start, that leaves Windows' taskbar
-      hidden. Check each thing it names in the code before acting on it.
+      every start where the bar does not come up gives back; a bar start that throws
+      switches the bar off. Then give `src/Program.cs`, `src/Bar/Takeover.cs` and this
+      task's text to a `reviewer` agent with one question: name a way the program can
+      end, or fail to start, that leaves Windows' taskbar hidden, or that tries the bar
+      again at every sign-in although it cannot start. Check each thing it names in the
+      code before acting on it.
 - [ ] **Step 6: Commit** `Taskbar Widgets: one switch in Settings turns the new bar on, and every way out gives Windows' taskbar back`
 
 **Done when:** the self-test passes in all three number formats, and the reviewer's list
