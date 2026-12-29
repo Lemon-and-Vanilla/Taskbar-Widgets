@@ -1,10 +1,11 @@
 # The new bar: design
 
-Written 2026-12-28. Status: **waiting for the owner's OK. Nothing is built before that.**
+Written 2026-12-28; changed 2026-12-29, when the owner chose an apps list and a clock on
+every screen. Status: **waiting for the owner's OK. Nothing is built before that.**
 
-The picture that goes with this text is `docs/new-bar/first-drawing.png`. Two parts of it
-have changed since: the preview card (see "Live previews"), and the network symbol, which
-moves out of the tray into a Quick settings tile of its own.
+The picture that goes with this text is `docs/new-bar/first-drawing.png`. It shows one
+screen. Two parts of it have changed since: the preview card (see "Live previews"), and the
+network symbol, which moves out of the tray into a Quick settings tile of its own.
 
 ## What it is and why
 
@@ -19,16 +20,17 @@ functions as today, but finished.
 
 ## Goals
 
-1. One switch turns the new bar on. It hides Windows' taskbar on every screen and takes its
-   place on each screen that holds tiles. Turning it off, quitting, a crash, an update or an
-   install gives Windows' taskbar back exactly as it was.
-2. Every tile can be dragged anywhere along the bar or onto another screen's bar. Tiles never
-   overlap.
+1. One switch turns the new bar on. It hides Windows' taskbar and takes its place on every
+   screen that has one. Turning it off, quitting, a crash, an update or an install gives
+   Windows' taskbar back exactly as it was.
+2. Every tile can be dragged anywhere along its bar. A tile that exists once can also be
+   dragged onto another screen's bar. Tiles never overlap.
 3. The look: tiles of frosted glass with small rounded corners, floating on their own while
    the desktop shows; a strip of glass fills in behind them when a window reaches the bar.
 4. Today's widgets, pop-ups, Settings, profiles, updates and saving keep working unchanged.
 5. New tiles so the bar can replace the taskbar: Start button, apps, tray icons, clock,
-   quick settings, show desktop.
+   quick settings, show desktop. Every screen has its own apps list and clock, as Windows'
+   taskbar has (the owner's pick, 2026-12-29).
 6. Taken from the bar the owner tried for ideas: an app's icon lights up when it wants
    attention, middle-click an app, drag to reorder apps, live window previews, the music tile
    takes its colour from the album art, a light when the mic or camera is in use, a timer,
@@ -51,6 +53,9 @@ functions as today, but finished.
   100 %). Today's strip has the same limit (known issue 1). All screens at one scaling is
   the supported case; only 100 % has been tested.
 - "Liquid glass" that bends what is behind it. Windows gives apps frosted glass only.
+- An apps list that shows only the windows on its own screen. Windows has a setting for
+  that; the bar lists every app on every screen, which is what the owner's Windows does.
+- Taking Start, the apps list or the clock off one screen while keeping it on another.
 
 ## What would make it a failure
 
@@ -111,23 +116,33 @@ seconds without Windows taking the place back. Findings:
   the first taskbar window it finds. They moved back when the stand-in stepped behind Windows'
   taskbar window. Nothing was lost, but see "Safety rules".
 
+**What Windows shows on a second screen (2026-12-29).** Read from the owner's running
+taskbar, nothing changed. The second screen's taskbar has a Start button, the pinned apps,
+the open windows and a clock, and no tray icons. It lists every app, not only that screen's:
+of seven apps whose windows were all on the main screen, six were matched by name to an
+app marked as running on the second screen's taskbar.
+
 **Not tested yet**, and the step that tests each:
 
-- Step 0: everything above running together; the pointer on the bottom edge while the
-  taskbar is hidden; glass over the moving wallpaper and a glass strip behind glass tiles;
-  Windows' real Start menu (only its search panel was seen); clicking a real app's tray
-  icon, where its menu opens, and the older click format; showing Windows' taskbar for a
-  few seconds and hiding it again ("Peek") while everything else runs; an app that shows
-  progress on its taskbar icon while the stand-in is first.
+- Step 0: everything above running together, with tiles on both screens; the pointer on
+  the bottom edge while the taskbar is hidden; glass over the moving wallpaper and a glass
+  strip behind glass tiles; Windows' real Start menu (only its search panel was seen);
+  where Windows opens Start, the notification centre and quick settings when the tile that
+  was clicked is on the second screen (only keys were tried, and the panels opened on the
+  main screen); clicking a real app's tray icon, where its menu opens, and the older click
+  format; showing Windows' taskbar for a few seconds and hiding it again ("Peek") while
+  everything else runs; an app that shows progress on its taskbar icon while the stand-in
+  is first.
 - Step 1: a full-screen game or video; a scaling other than 100 %; Windows' shell
-  restarting while the bar is on.
+  restarting while the bar is on; a screen switched off and on while the bar is on.
 - Step 2: reading the apps pinned to Windows' taskbar; an app asking for attention.
 - Step 3: apps that ignore the broadcast; the question apps ask about where their icon is
   (it never arrived during the test); an app that runs as administrator; an app's
   notification balloon.
 - Step 4: previews of minimized windows and of windows that forbid being captured; many
-  previews at once; a window dragged to the other screen by hand; reading which app uses
-  the mic or camera; reading a colour from the album art.
+  previews at once; a window dragged to the other screen by hand; a card on one screen
+  showing a window that is on the other (seen right only just after the miniature was made
+  again); reading which app uses the mic or camera; reading a colour from the album art.
 - Step 5: the owner's other PC, and so another Windows build.
 
 ## Approaches
@@ -159,6 +174,23 @@ to break. This is Claude's call.
    window, so the gaps between tiles would be glass too, and rounded tiles would need our own
    blur of a moving wallpaper, which is not possible to do well.
 
+### How one kind of tile gets onto every screen
+
+Today every widget exists once: it builds its picture once and belongs to one tile, and
+that tile has one remembered place on one screen.
+
+1. **One copy of the widget per screen, sharing what they show (chosen).** "My widgets"
+   already works this way: several widgets of one kind side by side, each a tile of its own
+   with its own place, added and removed while the program runs. Start, Apps and Clock get
+   one copy per screen. The list of windows, the pins and their order are kept once, and
+   every copy draws from them. Each copy's place is one more ordinary entry in the settings
+   file, so nothing about saving changes.
+2. One widget drawn on several screens. Every widget, and the code that places, drags and
+   saves tiles, assumes one picture in one place. All of it would have to change.
+3. A picture of the main screen's tile repeated on the other screens. A copy could not
+   have a width or place of its own, and clicks, hover and previews would have to be
+   mapped back.
+
 ### How tray icons reach us
 
 1. **Stand in front, pass everything on, and keep our own copy (chosen; the passing-on is
@@ -172,6 +204,8 @@ to break. This is Claude's call.
 
 ### What the owner sees
 
+- **Every screen** that Windows gives a taskbar has a bar, with its own Start button, apps
+  list and clock. The other tiles exist once and sit where the owner puts them.
 - **Desktop showing:** the tiles float on the wallpaper, each a frosted square. Between the
   tiles the desktop shows and can be clicked.
 - **A window reaches the bar** (it is full-size or snapped, so its bottom edge touches the
@@ -196,33 +230,43 @@ to break. This is Claude's call.
   back and forth loses nothing. Places are per PC and per screen, as today.
 - Right-click menus, the ⋯ handle on an empty bar, Settings and pop-ups stay as they are.
 
-**One of each.** Every tile exists once, exactly like today's widgets, the new ones
-included: one Start, one apps list, one clock, one tray. The owner puts each on the screen
-they like. A screen that holds no tiles has no bar, and windows there use the whole screen.
-While a tile is being dragged, every screen shows its strip so there is somewhere to drop
-it. (Asked of the owner on 2026-12-28: is one of each enough, or should every screen have
-its own apps list and clock as Windows does? This paragraph is Claude's recommendation
-until they answer. A second apps list or clock could later be made the way "My widgets"
-makes several widgets of one kind.)
+**On every screen, or once.** Start, the apps list and the clock are on every screen. The
+owner chose an apps list and a clock on every screen, as Windows has; Start goes with the
+apps list as Claude's call. Each screen's copy has its own place and is moved along its own
+bar. It cannot be dragged to another screen, which has its own already. Every other tile
+exists once, exactly like today's widgets: the tray, quick settings, show desktop, the
+timer, the in-use light and all of today's widgets. The owner puts each on the screen they
+like.
 
-**When the bar is full.** The apps tile is the one that gives way: it shows as many icons
-as fit and puts the rest behind a "more" button, down to three icons. Start, the apps tile,
-the tray and the clock are placed first and are never pushed off a screen. If the other
-tiles still do not fit, the last ones are left out and the ⋯ menu says which and why, in
-place of today's behaviour of running off the right edge.
+**Which screens have a bar.** Every screen that Windows gives a taskbar, as with today's
+strip: Windows' own setting for showing the taskbar on all displays still decides. The bar
+is there even when no tile is left on that screen. It then holds its space empty, and the
+strip still fills in under a window.
+
+**When a bar is full.** Each screen fits its own tiles. The apps list is the one that gives
+way: it shows as many icons as fit and puts the rest behind a "more" button, down to three
+icons. Start, the apps list and the clock, and the tray on the screen that holds it, are
+placed first and are never pushed off. If the other tiles still do not fit, the last ones
+are left out and the ⋯ menu says which and why, in place of today's behaviour of running
+off the right edge.
 
 ### New tiles
 
-| Tile | Shows | Click |
-|---|---|---|
-| **Start** | The Windows mark | Opens Windows' own Start menu |
-| **Apps** | Pinned apps and open windows, one icon per app; a mark under open ones; the icon lights up when the app wants attention | Left: switch to it, or minimize it if it is in front. Middle: a new window. Right: a short menu (new window, pin or unpin, close). Hover: live previews. Drag: reorder |
-| **Tray** | The icons apps put in Windows' tray | Passed to the app, which reacts as it does today |
-| **Clock** | Time and date | Opens Windows' notification centre and calendar |
-| **Quick settings** | Whether the network is connected and, on a PC with a battery, its level | Opens Windows' quick settings (Wi-Fi, sound, brightness) |
-| **Show desktop** | A thin sliver at the far right | Shows the desktop; again brings the windows back |
-| **Timer** | A countdown | Set, pause, reset in its pop-up |
-| **In-use light** | Lit while the mic or camera is in use | Says which app is using it |
+| Tile | Where | Shows | Click |
+|---|---|---|---|
+| **Start** | Every screen | The Windows mark | Opens Windows' own Start menu |
+| **Apps** | Every screen | Pinned apps and open windows, one icon per app; a mark under open ones; the icon lights up when the app wants attention | Left: switch to it, or minimize it if it is in front. Middle: a new window. Right: a short menu (new window, pin or unpin, close). Hover: live previews. Drag: reorder |
+| **Tray** | Once | The icons apps put in Windows' tray | Passed to the app, which reacts as it does today |
+| **Clock** | Every screen | Time and date | Opens Windows' notification centre and calendar |
+| **Quick settings** | Once | Whether the network is connected and, on a PC with a battery, its level | Opens Windows' quick settings (Wi-Fi, sound, brightness) |
+| **Show desktop** | Once | A thin sliver at the far right | Shows the desktop; again brings the windows back |
+| **Timer** | Once | A countdown | Set, pause, reset in its pop-up |
+| **In-use light** | Once | Lit while the mic or camera is in use | Says which app is using it |
+
+Where Windows opens its Start menu and its panels when the tile that was clicked is on
+another screen is not known yet (step 0). If Windows cannot be made to open Start on the
+screen that was clicked, the Start tile is shown on the main screen only. A clock on
+another screen always shows the time; its click opens the panel wherever Windows puts it.
 
 The music tile takes its glass tint from the album art. Windows' volume icon arrives as a
 tray icon; it has no click of its own to pass on, so clicking it opens Windows' quick
@@ -239,13 +283,18 @@ and only open them from the bar.
   beside the settings file, not inside it.
 - An app with several windows: a left click shows its preview cards to pick from. Until
   step 4 exists, it shows a plain Lumen list of the window titles.
-- The apps tile lists the windows on every screen (see "One of each").
+- Every screen's list shows the same apps: the pins and every open window, whichever
+  screen the window is on. This is what Windows does on the owner's PC today. A click
+  switches to the window on whatever screen it is.
+- Pins, their order, the open marks and the attention lights are kept once. Reordering on
+  one screen reorders the list on all of them.
 - Known limit: Win+1, Win+2 and so on still follow Windows' own hidden pin order.
 
 ### Live previews
 
 Hovering an app for a moment shows a card per open window: a title row (icon, window title,
 close button) with the live miniature under it. Clicking a card switches to that window.
+The cards open on the screen whose list was pointed at, whichever screen the windows are on.
 
 Changed from the first drawing, because of the test:
 
@@ -302,9 +351,9 @@ the pointer is on it).
 - Turning the bar on also turns on "Start with Windows", and that stays on while the bar is
   on: a bar that takes the taskbar's place has to be there after sign-in.
 - The one case nothing of ours can catch is a power cut while the bar is on, on a PC where
-  our program then never starts again. If step 0 shows the taskbar must be switched to
-  auto-hide, Windows' taskbar would be left in its own auto-hide mode, which Windows'
-  Settings can switch back. If hiding alone is enough, a restart undoes everything.
+  our program then never starts again. If hiding alone is enough (step 0), a restart of the
+  PC undoes everything by itself. If the taskbar must be switched to auto-hide, it would be
+  left in Windows' own auto-hide mode, which Windows' Settings can switch back.
 - At every start: if the file says we hid the taskbar and the new bar is off, give it back.
 - The file is written once, when it does not exist yet, and deleted only after the taskbar
   has been given back. A start that finds the file never records again: what it would
@@ -314,7 +363,10 @@ the pointer is on it).
 - If Windows' shell restarts: hide again, hold the space again, put the stand-in back, ask
   for the icons again.
 - Screens added, removed or changed: bars follow the screens, as today's strip follows
-  taskbars.
+  taskbars. A screen that appears gets its own Start, apps list and clock. One that goes
+  away takes its copies with it, and their places are remembered for when it comes back. A
+  tile that exists once and sat on the screen that went shows on the main screen until its
+  own is back, as today.
 
 ### Glass and looks
 
@@ -332,6 +384,7 @@ the pointer is on it).
 - Settings → General gets "New bar" (off by default), with the corner size beside it. The
   switch is per PC. Friends and the other PC see no change until it is turned on there.
 - New tiles appear in Settings → Widgets like any other widget and can be turned off.
+  Start, Apps and Clock are listed once each; their switch covers every screen.
 
 ### Safety rules
 
@@ -360,18 +413,19 @@ through all of them.
 for a few minutes with the owner watching and a guard. It answers what is still open before
 anything is built:
 
-- hidden taskbar, held space, glass tiles, glass strip and stand-in at the same time;
+- hidden taskbar, held space, glass tiles, glass strip and stand-in at the same time, with
+  tiles on both screens;
 - whether only hiding the taskbar's windows, without switching it to auto-hide, is enough.
-  Windows would then keep holding the space itself, and a restart of the PC would undo
-  everything by itself. It only fits a screen that has a bar: on a screen without one,
-  Windows would keep an empty 48 px, the gap the owner disliked. So it can be used only if
-  every screen has a bar, or if the owner chooses a bar on every screen; otherwise the
-  tested way stays;
+  Windows would then keep holding the space itself on every screen, and a restart of the
+  PC would undo everything by itself. Every screen with a taskbar now has a bar, so this
+  is the way to use if it works. If it does not, the tested way stays: auto-hide, and
+  holding the space ourselves;
 - "Peek": Windows' taskbar shown for a few seconds over ours and hidden again, with the
   hiding check and the stand-in running;
 - tiles on the strip: glass on glass, or plain tiles on a glass strip;
 - glass over the moving wallpaper; the pointer on the bottom edge;
-- the real Start menu from our Start tile;
+- the real Start menu from our Start tile, and where Windows opens Start, the notification
+  centre and quick settings when the tile that was clicked is on the second screen;
 - a file copy in Windows' file manager, which shows progress on its taskbar icon, started
   while the stand-in is first;
 - one real tray icon of the owner's choosing: left click, right click, where the menu
@@ -381,18 +435,23 @@ Done when: the owner has seen it and says go, and each point has an answer writt
 this document.
 
 **Step 1: the bar.** The switch, taking over and giving back with the guard, today's widgets
-as glass tiles that can be moved anywhere, the strip, stepping aside, and the Start, Clock,
-Quick settings and Show desktop tiles. Done when: the owner can turn it on, move tiles on
-both screens, turn it off, and Windows' taskbar is as before; force-closing the program
-gives the taskbar back; after Windows' shell is restarted once from Task Manager the bar is
-back by itself; the bar steps aside for a full-screen game or video and comes back after
-it; the self-test passes in all three number formats. The owner is asked to switch one
-screen's scaling for a minute so a scaling other than 100 % is seen once; if they would
-rather not, it is written into `KNOWN-ISSUES.md` as untested.
+as glass tiles that can be moved anywhere, the strip, stepping aside, tiles that every
+screen has its own copy of, and the Start, Clock, Quick settings and Show desktop tiles.
+Done when: the owner can turn it on, see Start and the clock on both screens, move tiles
+on both screens, turn it off, and Windows' taskbar is as before; each screen's Start and
+clock are where the owner left them after the program is started again; force-closing the
+program gives the taskbar back; after Windows' shell is restarted once from Task Manager
+the bar is back by itself; the bar steps aside for a full-screen game or video and comes
+back after it; the self-test passes in all three number formats. The owner is asked for
+two things that take a minute each: to switch one screen's scaling, so a scaling other
+than 100 % is seen once, and to switch the second screen off and on in Windows' display
+settings. Whichever they would rather not do is written into `KNOWN-ISSUES.md` as
+untested.
 
 **Step 2: apps.** The Apps tile with pins, open windows, attention, the three clicks and
-reordering. Done when: every window Windows' taskbar would show is on the tile and
-switching works.
+reordering. Done when: every window Windows' taskbar would show is on the list on both
+screens, switching works from either, and an order changed on one screen shows on the
+other.
 
 **Step 3: tray.** The stand-in, the Tray tile and "Peek at Windows' taskbar". Done when:
 the owner has compared our tile with Windows' own tray through the peek and every missing
@@ -413,7 +472,9 @@ could not be tried there is written into `KNOWN-ISSUES.md`.
 
 - Pure rules get self-test checks: anchors and pushing, when the strip shows, decoding
   tray messages (built by the test itself, no real data), what an app is told, both click
-  formats, grouping windows into apps, and when the taskbar is given back.
+  formats, grouping windows into apps, when the taskbar is given back, and which copy of a
+  tile goes to which screen (a screen added, a screen gone, places stripped for another
+  PC).
 - Windows that stand in for the taskbar or tray in tests use their own class names.
 - Pictures of the new tiles are added to `--snapshot`.
 - Each step lists what must be checked by hand on the owner's PC, because the real taskbar
@@ -467,6 +528,28 @@ could not be tried there is written into `KNOWN-ISSUES.md`.
   middle or right button and no hover. The Apps and Tray tiles need all four.
 - `Config.WithoutPlaces` (`src/Core.cs`) strips a layout's places when it is copied to
   another PC, by key name. The new bar's places must be stripped there too.
+- Why a widget is in one place today: `Widget.View` builds its picture once and keeps it
+  (`src/Widget.cs`); a tile is one `section:<Plugin>` entry with one place and one screen
+  (`LayoutKey`, `X` and `Monitor` of `SectionView` in `src/Windows.cs`); `Host.BarOf`
+  returns the one bar it is on; and the host makes one of each widget class
+  (`Activator.CreateInstance` in `src/Host.cs`).
+- The pattern for copies: a custom widget is a tile of its own because its `Plugin` is its
+  own id (`src/Widgets/Custom.cs`), and the host adds and removes them while running
+  (`SaveCustom`, `DeleteCustom`).
+- A copy's key is numbered and never holds a screen's name. The first copy is the main
+  screen's. Every further copy names its screen in its entry's `monitor` value, as a moved
+  section does today, and one without it goes to a screen that has no copy yet. This keeps
+  `Config.WithoutPlaces` working unchanged and keeps screen names out of keys that travel
+  to another PC.
+- On or off is saved under each widget's own id (`Host.IsItemEnabled`). Copies need ids
+  and plugin names of their own, so a per-screen tile's switch and settings must be read
+  from one shared entry.
+- `MoveToBar`, `DropOnOtherBar` and `DragAcross` in `src/Host.cs` move a section to
+  another screen today. Whatever replaces them must leave per-screen copies on their own
+  screen.
+- Opening Start on a chosen screen, two things to try in step 0, neither tested: the key
+  press while the pointer is on that screen, and `WM_SYSCOMMAND` with `SC_TASKLIST` posted
+  to that screen's hidden taskbar window.
 
 ## Left to the builder
 
@@ -477,32 +560,49 @@ could not be tried there is written into `KNOWN-ISSUES.md`.
 - The guard's file name and how it learns that the taskbar was given back.
 - The exact tint, edge line and fade timings, inside Lumen's tokens.
 - How windows are watched (events or the existing 40 ms tick).
+- How the copies of a per-screen tile are numbered, and how a copy reaches what it shares
+  with the others.
 
 ## Claude's defaults, for the owner to check
 
-None of these was decided by the owner. Say so if any is wrong.
+The owner decided on 2026-12-29: an apps list and a clock on every screen, as Windows has.
+None of the points below was decided by the owner. Say so if any is wrong. Points 5 and 15
+to 18 follow from that decision and are new.
 
 1. Corners: the softer size by default, the squarer one as a setting.
 2. Glass on the bar only; pop-ups stay flat Lumen.
 3. The strip fills in when any window touches the bar, not only a full-size one.
 4. Starting order: weather, system and timer on the left; Start and apps in the centre;
-   music, in-use light, tray, quick settings, clock and show desktop on the right.
-5. **Asked, not answered yet:** one of each tile, placed where the owner likes, and a screen
-   without tiles has no bar. The other way would be an apps list and a clock on every screen.
+   music, in-use light, tray, quick settings, clock and show desktop on the right. On
+   another screen: Start and apps in the centre, the clock on the right. A widget of
+   today's starts on the screen it is on now; the new tiles that exist once start on the
+   main screen.
+5. Start is on every screen too, beside the apps list. The owner was asked about the apps
+   list and the clock only.
 6. All tray icons show at first; each can be moved into "more".
 7. Middle-click on an app opens a new window.
 8. Right-click on an app gives our own short menu, not Windows' list of recent files.
 9. The preview card as described above, which differs from the first drawing.
 10. Windows 11 only, and all screens at the same scaling.
 11. A Quick settings tile that shows the network and, where there is one, the battery.
-12. When the bar is full, the apps tile shrinks first, and Start, apps, tray and clock are
+12. When a bar is full, its apps list shrinks first, and Start, apps, tray and clock are
     never pushed off.
 13. "Peek at Windows' taskbar" as the way out for anything the bar does not do.
 14. "Start with Windows" is switched on with the bar and stays on while the bar is on.
+15. Every screen's apps list shows every app, as the owner's Windows does today. There is
+    no setting for a list of only that screen's windows.
+16. Start, the apps list and the clock stay on their own screen: each can be moved along
+    its bar but not to another screen, and switching one off switches it off everywhere.
+17. Every screen with a Windows taskbar has a bar, even with no tiles left on it. (Before
+    the owner's answer this text said a screen without tiles has no bar.)
+18. If Windows cannot open Start on the screen that was clicked, only the main screen gets
+    a Start tile.
 
 ## Questions a fresh reader raised (2026-12-28)
 
-A reviewer read this document as someone who has to build it and asked six things. One is
-the owner's to answer (default 5). The other five were settled by Claude and are written
-into the text above: network and battery (default 11), a full bar (12), apps that never
+A reviewer read this document as someone who has to build it and asked six things. One was
+the owner's to answer: which tiles are on every screen. The owner answered on 2026-12-29
+(an apps list and a clock on every screen), and what follows from it is in the text above
+and in defaults 5 and 15 to 18. The other five were settled by Claude and are written into
+the text above: network and battery (default 11), a full bar (12), apps that never
 register their tray icon (13), which PCs (10), and a power cut (14).
