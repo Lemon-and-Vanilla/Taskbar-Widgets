@@ -18,9 +18,9 @@ functions as today, but finished.
 
 ## Goals
 
-1. One switch turns the new bar on. It hides Windows' taskbar and takes its place on every
-   screen. Turning it off, quitting, a crash, an update or an install gives Windows' taskbar
-   back exactly as it was.
+1. One switch turns the new bar on. It hides Windows' taskbar on every screen and takes its
+   place on each screen that holds tiles. Turning it off, quitting, a crash, an update or an
+   install gives Windows' taskbar back exactly as it was.
 2. Every tile can be dragged anywhere along the bar or onto another screen's bar. Tiles never
    overlap.
 3. The look: tiles of frosted glass with small rounded corners, floating on their own while
@@ -110,12 +110,18 @@ seconds without Windows taking the place back. Findings:
   the first taskbar window it finds. They moved back when the stand-in stepped behind Windows'
   taskbar window. Nothing was lost, but see "Safety rules".
 
-**Not tested yet** (each is assigned to a step below): everything above running together;
-the pointer on the bottom edge while the taskbar is hidden; glass over the moving wallpaper
-and a glass strip behind glass tiles; Windows' real Start menu (only its search panel was
-seen); clicking a real app's tray icon, where its menu opens, and the older click format;
-apps that ignore the broadcast; previews of minimized or protected windows; a second PC and
-other Windows builds; a full-screen game.
+**Not tested yet**, and the step that tests each:
+
+- Step 0: everything above running together; the pointer on the bottom edge while the
+  taskbar is hidden; glass over the moving wallpaper and a glass strip behind glass tiles;
+  Windows' real Start menu (only its search panel was seen); clicking a real app's tray
+  icon, where its menu opens, and the older click format; showing Windows' taskbar for a
+  few seconds and hiding it again ("Peek") while everything else runs.
+- Step 1: a full-screen game or video; a scaling other than 100 %.
+- Step 3: apps that ignore the broadcast; the question apps ask about where their icon is
+  (it never arrived during the test).
+- Step 4: previews of minimized windows and of windows that forbid being captured.
+- Step 5: the owner's other PC, and so another Windows build.
 
 ## Approaches
 
@@ -332,9 +338,14 @@ for a few minutes with the owner watching and a guard. It answers what is still 
 anything is built:
 
 - hidden taskbar, held space, glass tiles, glass strip and stand-in at the same time;
-- whether only hiding the taskbar's windows, without switching it to auto-hide, is enough
-  (Windows would then keep holding the space itself, and a restart of the PC would undo
-  everything by itself; if it holds, use it);
+- whether only hiding the taskbar's windows, without switching it to auto-hide, is enough.
+  Windows would then keep holding the space itself, and a restart of the PC would undo
+  everything by itself. It only fits a screen that has a bar: on a screen without one,
+  Windows would keep an empty 48 px, the gap the owner disliked. So it can be used only if
+  every screen has a bar, or if the owner chooses a bar on every screen; otherwise the
+  tested way stays;
+- "Peek": Windows' taskbar shown for a few seconds over ours and hidden again, with the
+  hiding check and the stand-in running;
 - tiles on the strip: glass on glass, or plain tiles on a glass strip;
 - glass over the moving wallpaper; the pointer on the bottom edge;
 - the real Start menu from our Start tile;
@@ -345,10 +356,11 @@ Done when: the owner has seen it and says go, and each point has an answer writt
 this document.
 
 **Step 1: the bar.** The switch, taking over and giving back with the guard, today's widgets
-as glass tiles that can be moved anywhere, the strip, stepping aside, and the Start, Clock
-and Show desktop tiles. Done when: the owner can turn it on, move tiles on both screens,
+as glass tiles that can be moved anywhere, the strip, stepping aside, and the Start, Clock,
+Quick settings and Show desktop tiles. Done when: the owner can turn it on, move tiles on both screens,
 turn it off, and Windows' taskbar is as before; force-closing the program gives the taskbar
-back; the self-test passes in all three number formats. The owner is asked to switch one
+back; the bar steps aside for a full-screen game or video and comes back after it; the
+self-test passes in all three number formats. The owner is asked to switch one
 screen's scaling for a minute so a scaling other than 100 % is seen once; if they would
 rather not, it is written into `KNOWN-ISSUES.md` as untested.
 
@@ -363,10 +375,12 @@ correct after the bar is turned off.
 From here the bar can be used all day.
 
 **Step 4: previews and the extras.** Live previews, the music tint, the in-use light, the
-timer.
+timer. Done when: a preview shows for an open window, a minimized one and one on the other
+screen, and what a window that forbids capture shows is written down.
 
 **Step 5: for friends.** Wording in Settings, the notes, and a release when the owner says
-"release".
+"release". Before that the bar is tried on the owner's other PC if it runs Windows 11; what
+could not be tried there is written into `KNOWN-ISSUES.md`.
 
 ## Testing
 
@@ -389,6 +403,10 @@ timer.
 - Taskbar question (`dwData` 0), 64 bytes, message number at 40. The number at 56 is the
   process that holds the shared-memory handle, which is the stand-in's own process, not the
   asker. Passing the message on unchanged works.
+- The question apps ask about where their icon is (`dwData` 3) never arrived during the
+  test. Its layout is known only from reading another project's code, not from this PC:
+  four 32-bit numbers (a magic value, which question, the size, padding), then the window
+  and the id as 32-bit numbers, then a GUID. How the answer is given back was not checked.
 - Click, newer format (version 4): callback message with `wParam` = x and y of the pointer,
   `lParam` = event in the low half and the icon's id in the high half. Older format:
   `wParam` = id, `lParam` = event (not tested). Events sent in the test: left down, left up,
