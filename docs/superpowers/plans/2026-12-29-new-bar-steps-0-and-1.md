@@ -23,9 +23,13 @@ covers its Step 0 and Step 1. Steps 2 to 5 each get a plan of their own when the
 before has landed (last section).
 
 **Progress (2026-12-29):** Tasks 1, 2, 5, 6 and 9 are built and reviewed on the branch
-`new-bar`. Task 0 waits for a time the owner picks; Tasks 3, 4, 7, 8, 10, 11 and 12 come
+`new-bar`. Task 0's try-out program is built and rehearsed on stand-in windows (outside the
+repo), not run: it waits for a time the owner picks. Tasks 3, 4, 7, 8, 10, 11 and 12 come
 after it. Written down by the reviews, for those tasks:
 
+- Tasks 3 and 4: the taskbar state reads 0 both for "auto-hide is off" and for "nobody
+  answered". Believe it only when Windows' own taskbar is first in line and
+  `ABM_GETTASKBARPOS` got an answer; else keep the note and try again, for about a minute.
 - Task 7: a real second screen's bar must be made with `Tiles = true`
   (`Host.RefreshBars`); only the test's bars are so far.
 - Task 7: "Move to" a screen Windows gives no name puts the tile on the main screen
