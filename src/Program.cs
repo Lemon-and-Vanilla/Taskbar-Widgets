@@ -49,7 +49,11 @@ namespace TaskbarWidgets
                 }
                 catch { }
             }
-            if (selfTest) return SelfTest.RunTests(dir);
+            if (selfTest)
+            {
+                Func<string, string[]> names = flag => { int i = Array.IndexOf(args, flag); return i >= 0 && i + 1 < args.Length ? args[i + 1].Split(',') : null; };
+                return SelfTest.RunTests(dir, names("--only"), names("--except"));
+            }
             if (snapshot) return SelfTest.RunSnapshot(dir, args.Contains("--live"));
 
             // TaskbarWidgets-Setup.exe, the download for friends: install, don't run

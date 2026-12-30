@@ -2,6 +2,7 @@
 // has the real taskbar's class name, or it would catch the tray of the PC the test runs on.
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 
 namespace TaskbarWidgets
@@ -31,6 +32,38 @@ namespace TaskbarWidgets
             Check(LayoutMath.TaskbarUsable(true, true, bar), "a taskbar that is there and showing: the strip can sit on it");
             Check(!LayoutMath.TaskbarUsable(true, false, bar) && !LayoutMath.TaskbarUsable(false, true, bar) && !LayoutMath.TaskbarUsable(true, true, Rc(0, 0, 0, 0)) && !LayoutMath.TaskbarUsable(true, true, Rc(0, 0, 100, 100)),
                   "hidden by another program, gone, empty, or not the shape of a taskbar: the strip stays out of sight");
+        }
+
+        static void TestBarSwitch()
+        {
+            Group("the new bar's switch: per PC, off by default");
+            string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            Check(BarSwitch.DefaultDir.StartsWith(local, StringComparison.OrdinalIgnoreCase) && !BarSwitch.DefaultDir.StartsWith(Host.AppDir, StringComparison.OrdinalIgnoreCase),
+                  "its folder is this PC's own, not the app's folder (which two PCs may share)");
+            Check(BarSwitch.Dir != BarSwitch.DefaultDir, "the self-test never uses the real folder");
+            Check(!BarSwitch.IsOn, "a PC that never turned it on: off");
+            Check(BarSwitch.Set(true) && BarSwitch.IsOn && File.Exists(Path.Combine(BarSwitch.Dir, "newbar.on")), "on: one small file in that folder");
+            Check(BarSwitch.Set(true) && BarSwitch.IsOn, "on twice is still on");
+            Check(BarSwitch.Set(false) && !BarSwitch.IsOn && BarSwitch.Set(false), "off, and off twice");
+            Check(BarSwitch.TakeNotice() == null, "no reason waiting");
+            BarSwitch.LeaveNotice("why it stopped");
+            Check(BarSwitch.TakeNotice() == "why it stopped" && BarSwitch.TakeNotice() == null, "a reason left for the next start is read once");
+            string realDir = BarSwitch.Dir;
+            string blocker = Path.Combine(realDir, "a-file"); File.WriteAllText(blocker, "");
+            BarSwitch.Dir = Path.Combine(blocker, "under-a-file");
+            Check(!BarSwitch.Set(true) && !BarSwitch.IsOn, "the folder cannot be made: it says so and stays off");
+            BarSwitch.LeaveNotice("x");
+            Check(BarSwitch.TakeNotice() == null, "…and a reason that cannot be written is simply lost, nothing throws");
+            BarSwitch.Dir = realDir; File.Delete(blocker);
+            Check(!BarRules.IsWindows11(new Version(10, 0, 19045)) && BarRules.IsWindows11(new Version(10, 0, 22000)) && BarRules.IsWindows11(new Version(10, 0, 26300)), "Windows 11 starts at build 22000");
+
+            Group("what a start does about the taskbar");
+            Check(BarRules.AtStart(false, true, false, false) == BarStart.Strip && BarRules.AtStart(false, true, false, true) == BarStart.Strip, "off, nothing hidden: today's strip");
+            Check(BarRules.AtStart(false, true, true, false) == BarStart.GiveBackThenStrip, "off, but the note says we hid the taskbar (a crash, a power cut): give it back first");
+            Check(BarRules.AtStart(false, true, true, true) == BarStart.GiveBackThenStrip, "…whoever is first in line: what we hid, we give back");
+            Check(BarRules.AtStart(true, true, false, false) == BarStart.TakeOver && BarRules.AtStart(true, true, true, false) == BarStart.TakeOver, "on: take over, with or without the note");
+            Check(BarRules.AtStart(true, true, false, true) == BarStart.RefuseForeign && BarRules.AtStart(true, true, true, true) == BarStart.RefuseForeign, "on, but another program's taskbar is first: refuse");
+            Check(BarRules.AtStart(true, false, false, false) == BarStart.Strip && BarRules.AtStart(true, false, true, false) == BarStart.GiveBackThenStrip, "on, but not Windows 11: as if it were off");
         }
     }
 }

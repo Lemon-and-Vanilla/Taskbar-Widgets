@@ -134,56 +134,38 @@ namespace TaskbarWidgets
         }
 
         // ------------------------------------------------------------------------------------
-        public static int RunTests(string dir)
+        /// <summary>The groups can be run in parts, side by side, each from a folder of its own (most of a run is waiting):
+        /// --only TestA,TestB for some of them, --except TestA,TestB for all the others.</summary>
+        public static int RunTests(string dir, string[] only = null, string[] except = null)
         {
+            int ran = 0;
             dir_ = dir;
+            BarSwitch.Dir = Path.Combine(Path.GetTempPath(), "tbw-selftest-bar-" + Guid.NewGuid().ToString("N"));   // never this PC's real one
             try
             {
                 Host.HandleDelaySeconds = 0;
-                TestLayoutMath();
-                TestJson();
-                TestConfig(dir);
-                TestWeatherFormatting();
-                TestWeatherRendering();
-                TestHost();
-                TestMonitors();
-                TestTurnedOff();
-                TestSideTaskbar();
-                TestShellTaskbar();
-                TestKeepJoined();
-                TestFootballField();
-                TestLumen();
-                TestProfiles();
-                TestMoveItems();
-                TestHumidity();
-                TestCustomWidgets();
-                TestSettingsWindow();
-                TestDetach();
-                TestCanvas();
-                TestCanvasFeed();
-                TestWeatherCharts();
-                TestEnso();
-                TestSports();
-                TestUpdateRequests();
-                TestInstantPlayPause();
-                TestNwsAlerts();
-                TestHookLogic();
-                TestHookClicks();
-                TestWeatherSection();
-                TestSystem();
-                TestNetwork();
-                TestSonar();
-                TestDiscord();
-                TestClipper();
-                TestAudioLevels();
-                TestSpotifyView();
-                TestUpdates();
+                foreach (var group in new Action[]
+                {
+                    TestLayoutMath, TestJson, TestConfig, TestWeatherFormatting, TestWeatherRendering, TestHost,
+                    TestMonitors, TestTurnedOff, TestSideTaskbar, TestShellTaskbar, TestBarSwitch, TestKeepJoined,
+                    TestFootballField, TestLumen, TestProfiles, TestMoveItems, TestHumidity, TestCustomWidgets,
+                    TestSettingsWindow, TestDetach, TestCanvas, TestCanvasFeed, TestWeatherCharts, TestEnso,
+                    TestSports, TestUpdateRequests, TestInstantPlayPause, TestNwsAlerts, TestHookLogic, TestHookClicks,
+                    TestWeatherSection, TestSystem, TestNetwork, TestSonar, TestDiscord, TestClipper,
+                    TestAudioLevels, TestSpotifyView, TestUpdates
+                })
+                {
+                    string name = group.Method.Name;
+                    if ((only == null || only.Contains(name)) && (except == null || !except.Contains(name))) { group(); ran++; }
+                }
+                if (only != null && ran != only.Length) { failed++; Lines.Add("  FAIL  --only names a group that does not exist"); }
             }
             catch (Exception e)
             {
                 failed++;
                 Lines.Add("TEST RUN ABORTED: " + e);
             }
+            try { if (Directory.Exists(BarSwitch.Dir)) Directory.Delete(BarSwitch.Dir, true); } catch { }
             Lines.Insert(0, "passed " + passed + ", failed " + failed);
             try { File.WriteAllLines(Path.Combine(dir, "selftest-results.txt"), Lines, Encoding.UTF8); } catch { }
             return failed;
@@ -480,8 +462,9 @@ namespace TaskbarWidgets
             Check(J.Get(back, "nested", "empty") is Dictionary<string, object>, "empty object survives");
         }
 
-        static void TestConfig(string dir)
+        static void TestConfig()
         {
+            string dir = dir_;
             Group("config file");
             string tmp = Path.Combine(Path.GetTempPath(), "tbw-selftest-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(tmp);
