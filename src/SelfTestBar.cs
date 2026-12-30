@@ -365,6 +365,10 @@ namespace TaskbarWidgets
                 Check(landed != over && Sec(w1, "s").Left == landed, "dropped partly over its neighbour: it remembers where it landed, also when that one leaves (" + side + ")");
             }
 
+            w1 = bar(new Widget[] { mk("p", 1, 100), mk("q", 3, 100) });
+            var added = mk("n", 2, 100); w1.AddWidget(added); w1.UpdateNow(added);
+            Check(Sec(w1, "p").Left < Sec(w1, "n").Left && Sec(w1, "n").Left < Sec(w1, "q").Left, "a tile made while running stands where it would after a restart");
+
             Group("bar mode: a tile dropped remembers its screen");
             var keepCfg = new Config(null);
             Func<bool, Host> makeOne = barMode =>
