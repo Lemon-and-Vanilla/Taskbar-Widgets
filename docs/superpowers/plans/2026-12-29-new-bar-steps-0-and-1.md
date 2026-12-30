@@ -22,6 +22,23 @@ ships with Windows; Win32 through P/Invoke (`user32`, `shell32`, `dwmapi`); no p
 covers its Step 0 and Step 1. Steps 2 to 5 each get a plan of their own when the step
 before has landed (last section).
 
+**Progress (2026-12-29):** Tasks 1, 2, 5, 6 and 9 are built and reviewed on the branch
+`new-bar`. Task 0 waits for a time the owner picks; Tasks 3, 4, 7, 8, 10, 11 and 12 come
+after it. Written down by the reviews, for those tasks:
+
+- Task 7: a real second screen's bar must be made with `Tiles = true`
+  (`Host.RefreshBars`); only the test's bars are so far.
+- Task 7: "Move to" a screen Windows gives no name puts the tile on the main screen
+  (never seen).
+- Task 10: a copy added while running is updated by the schedule and by `UpdateNow` at the
+  same time; check that Start and the clock can take that.
+- Any: in the centre a place is only an order number, and dropping in front takes the
+  neighbour's minus 1. After very many such drops it reaches 0, and the starting order
+  decides. Next to a tile visiting from a screen that is away, the order in the centre can
+  be off by one until it leaves.
+- Not proven by a check: that nothing is saved when nothing changed (`SyncCopies`, every
+  2 s), and that a per-screen tile cannot be dropped on another real screen.
+
 ## Global Constraints
 
 - C# 5 only: no `?.`, `$"…"`, `nameof`, `out var`, expression-bodied members or
@@ -101,9 +118,10 @@ sixth are things the owner will notice, so they are also in the design's list of
    (`Config.WithoutPlaces` already removes them from any entry whose name starts with
    `section:`), and `anchor` alone places nothing. Two PCs the owner puts on one profile
    share them, as they share today's places.
-9. A tile remembers a place once the owner has dropped it, or dropped another tile beside
-   it: a drop makes every tile of that group on that bar remember where it stands. Until
-   then nothing is written for it and it sits in the starting order.
+9. A tile remembers a place once the owner has dropped it, or dropped another tile in its
+   group: a drop gives every tile of that group on that bar a place, where it stands. One
+   that already has a place keeps it unless the dropped tile pushes it. Until then nothing
+   is written for it and it sits in the starting order.
 10. When a bar has no room, tiles are left out from the end of the list that Settings →
     Widgets shows. Start and the clock never are.
 11. A per-screen tile's copies are named `<kind>#<n>` (`clock#2`). How many there are is
@@ -963,14 +981,14 @@ Rules:
   `host.Config.SaveSoon()` become `host.DropTile(this)`.
 - `DropTile(s)`, on the bar `s` is on:
   1. the group is `BarLayout.AnchorAt(s.Left + s.Width / 2, bar.W)`;
-  2. every other shown tile of that group on that bar takes the place it is shown at
-     (`Anchor` = the group, `X = BarLayout.XFor(…)`), whether it had a place or not;
-  3. `s` takes the group and its own `X` the same way;
-  4. `Relayout`;
-  5. every shown tile of that group on that bar takes the place it ended up at, and the
-     settings are saved soon.
-  So what the owner sees after a drop is what is remembered, and tiles the drop pushed
-  stay where they were pushed. The group a tile left is not touched.
+  2. every other tile of that group on that bar without a place takes the one it stands at;
+  3. `s` takes the group and the `X` where it lands (behind the tile before it);
+  4. tiles behind it that it reaches take the place it pushes them to, the rest keep theirs;
+  5. each of them also remembers its screen; `Relayout`; the settings are saved soon.
+  (Changed after two reviews: saving where every tile is *shown* also saved what pushes
+  tiles only for now, such as a visitor, the ⋯, a neighbour that is wide at the moment or a
+  full bar's closed gaps, and each drop sent them further along.) The group a tile left is
+  not touched.
 - `MoveToBar` in bar mode sets the screen. With a place (a drag onto another screen) the
   tile is put at that left edge and dropped as `DropTile` does; without one (the menu)
   its `x` is set to nothing.

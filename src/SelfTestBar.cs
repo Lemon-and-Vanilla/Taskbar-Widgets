@@ -105,7 +105,7 @@ namespace TaskbarWidgets
             for (int round = 0; round < 5000 && odd == null; round++)
             {
                 var ts = Enumerable.Range(0, rnd.Next(1, 9)).Select(i => rnd.Next(3) == 0 ? U((Anchor)rnd.Next(3), rnd.Next(4), rnd.Next(10, 400)) : T((Anchor)rnd.Next(3), rnd.Next(-50, 2000), rnd.Next(10, 400))).ToArray();
-                double w = rnd.Next(60, 1800);
+                double w = rnd.Next(60, 1800) + rnd.Next(4) / 7.0;   // 125 % and 175 % scaling give widths with a fraction
                 var pos = BarLayout.Place(ts, w);
                 var on = Enumerable.Range(0, ts.Length).Where(i => !double.IsNaN(pos[i])).OrderBy(i => pos[i]).ToList();
                 bool apart = Enumerable.Range(1, Math.Max(0, on.Count - 1)).All(k => pos[on[k]] >= pos[on[k - 1]] + ts[on[k - 1]].Width + BarLayout.Gap - 1e-6);
@@ -228,6 +228,170 @@ namespace TaskbarWidgets
             Check(Sec(v, "va").X == 288 && Sec(v, "vb").Left > 300 && Sec(v, "vb").X == vbX && NoOverlap(v), "a drop beside it is remembered for the tile dropped, not for the visitor");
             v.AddTestBar(B, 1920, -1920);
             Check(v.BarOf(Sec(v, "vb")).Device == B && Math.Abs(Sec(v, "vb").Left - 300) < 0.01, "…so it is back in its place when its screen returns");
+
+        }
+
+        static void TestBarDrops()
+        {
+            string B = "\\\\.\\DISPLAY2";
+            Group("bar mode: a drop saves only what the drop did");
+            var ta = new Fake("ta.one", "ta", 1, 100); var tb = new Fake("tb.one", "tb", 2, 100); var tc = new Fake("tc.one", "tc", 3, 60); var tm = new Fake("tm.one", "tm", 4, 80);
+            var t = NewBarHost(tm, tc, tb, ta);                                   // made in the wrong order on purpose
+            var away = t.AddTestBar(B, 1920, -1920);
+            foreach (var w in new[] { ta, tb, tc, tm }) t.UpdateNow(w);
+            SectionView sa = Sec(t, "ta"), sb = Sec(t, "tb"), sc = Sec(t, "tc"), sm = Sec(t, "tm");
+            t.MoveToBar(sm, away, 8);
+            Action<SectionView, double> drop = (s, x) => { s.Press(s.Left + 5, s.Widgets[0]); s.MoveTo(x + 5); s.Release(false); };
+            drop(sc, 300);
+            double bPlace = sb.Left;
+            Check(sa.Left < sb.Left && sb.Left < sc.Left && sb.X == bPlace, "a drop at the end of the row: the others remember where they stand");
+            t.Bars.Remove(away); t.Relayout();
+            Check(sm.Left > sa.Left && sb.Left > bPlace, "a visitor pushes a tile aside");
+            drop(sc, 420);
+            Check(sb.X == bPlace, "…a drop meanwhile does not save where the visitor pushed it");
+            t.AddTestBar(B, 1920, -1920); t.Relayout();
+            Check(sb.Left == bPlace && sc.X.HasValue && NoOverlap(t), "…so when the visitor goes home there is no hole");
+
+            foreach (string plugin in new[] { "ta", "tb", "tc" }) t.Config.Set("layout", "section:bar:" + plugin, "x", null);
+            t.Relayout();
+            double aStart = sa.Left;
+            var handleTile = t.Sections.First(s => s.Widgets[0] is HandleWidget);
+            ((HandleWidget)handleTile.Widgets[0]).Visible = true; t.Relayout();
+            Check(sa.Left > aStart, "the menu button stands first while an update waits");
+            drop(sc, 420);
+            ((HandleWidget)handleTile.Widgets[0]).Visible = false; t.Relayout();
+            Check(sa.Left == aStart, "…a drop meanwhile does not save the room it took");
+
+            var fa = new Fake("fa.one", "fa", 1, 100); var fb = new Fake("fb.one", "fb", 2, 100); var fc = new Fake("fc.one", "fc", 3, 500);
+            var f = NewBarHost(fa, fb, fc);
+            foreach (var w in new[] { fa, fb, fc }) f.UpdateNow(w);
+            SectionView xa = Sec(f, "fa"), xb = Sec(f, "fb"), xc = Sec(f, "fc");
+            foreach (var p in new[] { Tuple.Create(xa, 8.0), Tuple.Create(xc, 200.0), Tuple.Create(xb, 720.0) }) { p.Item1.Anchor = Anchor.Left; p.Item1.X = p.Item2; }
+            double roomy = f.Bars[0].W;
+            f.SetTestEdge(f.Bars[0], Edge.Bottom, Host.TileHeight, 700);
+            Check(!Shown(xc) && xb.Left < 200, "a full bar: the gaps are closed and one tile is left out");
+            drop(xa, 25);
+            f.SetTestEdge(f.Bars[0], Edge.Bottom, Host.TileHeight, roomy);
+            Check(xa.Left < xc.Left && xc.Left < xb.Left && NoOverlap(f), "…a drop there keeps the order, with the left-out tile where it belongs");
+            f.SetTestEdge(f.Bars[0], Edge.Bottom, Host.TileHeight, 700);
+            drop(xa, 160);
+            Check(xb.Left < xa.Left, "…a tile dropped behind another on a full bar stays behind it");
+            f.SetTestEdge(f.Bars[0], Edge.Bottom, Host.TileHeight, roomy);
+            Check(xc.Left < xb.Left && xb.Left < xa.Left && NoOverlap(f), "…also when there is room again");
+
+            Group("bar mode: places do not creep");
+            Func<string, int, double, Fake> mk = (n, order, width) => new Fake(n + ".one", n, order, width);
+            Func<Host, string, double> placeOf = (h, n) => Sec(h, n).X ?? double.NaN;
+            Action<Host, Anchor, string, double> put = (h, an, n, x) => { Sec(h, n).Anchor = an; Sec(h, n).X = x; };
+            Func<Widget[], Host> bar = ws => { var h = NewBarHost(ws); foreach (var w in ws) h.UpdateNow(w); return h; };
+
+            var w1 = bar(new Widget[] { mk("p", 1, 100), mk("q", 2, 100), mk("r", 3, 60) });
+            double q0 = Sec(w1, "q").Left;
+            drop(Sec(w1, "p"), 450);
+            Check(Sec(w1, "q").Left == q0 && Sec(w1, "r").Left > q0, "a tile dragged out of the row: the others stay where they stand");
+
+            foreach (Anchor side in new[] { Anchor.Left, Anchor.Right })
+            {
+                w1 = bar(new Widget[] { mk("p", 1, 150), mk("q", 2, 100), mk("r", 3, 60) });
+                put(w1, side, "p", 8); put(w1, side, "q", 116); put(w1, side, "r", 400); w1.Relayout();   // "p" is wider just now than when "q" was placed
+                double r0 = Sec(w1, "r").Left;
+                drop(Sec(w1, "r"), side == Anchor.Left ? r0 + 100 : r0 - 100);
+                Check(placeOf(w1, "p") == 8 && placeOf(w1, "q") == 116 && placeOf(w1, "r") == 500, "a neighbour that is wide just now: its push is not saved (" + side + ")");
+            }
+
+            w1 = bar(new Widget[] { mk("p", 1, 40), mk("q", 2, 300), mk("r", 3, 60), mk("s", 4, 400) });
+            put(w1, Anchor.Center, "p", 900); put(w1, Anchor.Center, "q", 948); put(w1, Anchor.Center, "r", 1256);
+            ((Fake)Sec(w1, "r").Widgets[0]).IsReady = false; w1.Relayout();
+            for (int i = 0; i < 3; i++)
+            {
+                drop(Sec(w1, "p"), Sec(w1, "q").Left + 200); Check(Sec(w1, "q").Left < Sec(w1, "p").Left, "centre: dropped behind, it stands behind");
+                drop(Sec(w1, "q"), Sec(w1, "p").Left + 10); Check(Sec(w1, "p").Left < Sec(w1, "q").Left && Sec(w1, "q").Anchor == Anchor.Center, "…and the other way round");
+            }
+            drop(Sec(w1, "s"), Sec(w1, "q").Left - 10);
+            Check(Sec(w1, "p").Left < Sec(w1, "s").Left && Sec(w1, "s").Left < Sec(w1, "q").Left, "…a wide one dropped between them stands between them");
+            ((Fake)Sec(w1, "r").Widgets[0]).IsReady = true; w1.Relayout();
+            Check(Sec(w1, "r").Left > Sec(w1, "p").Left && Sec(w1, "r").Left > Sec(w1, "q").Left, "…and the hidden tile that was last comes back last");
+
+            w1 = bar(new Widget[] { mk("p", 1, 100), mk("q", 2, 100), mk("r", 3, 100), mk("z", 4, 100) });
+            put(w1, Anchor.Left, "p", 8); put(w1, Anchor.Left, "q", 300); put(w1, Anchor.Left, "r", 600); put(w1, Anchor.Right, "z", 8);
+            double wide = w1.Bars[0].W;
+            w1.SetTestEdge(w1.Bars[0], Edge.Bottom, Host.TileHeight, 700);
+            for (int i = 0; i < 3; i++) { drop(Sec(w1, "p"), 120); drop(Sec(w1, "q"), 120); }
+            Check(placeOf(w1, "p") < 320 && placeOf(w1, "q") < 320 && placeOf(w1, "r") == 600 && Sec(w1, "p").Left < Sec(w1, "q").Left && Sec(w1, "q").Left < Sec(w1, "r").Left,
+                  "a full bar: swapping two tiles again and again does not send them down the bar");
+            w1.SetTestEdge(w1.Bars[0], Edge.Bottom, Host.TileHeight, wide);
+
+            w1 = bar(new Widget[] { mk("p", 1, 100), mk("v", 2, 80) });
+            var gone = w1.AddTestBar(B, 1920, -1920);
+            w1.MoveToBar(Sec(w1, "v"), gone, 300); w1.Bars.Remove(gone); w1.Relayout();
+            drop(Sec(w1, "v"), 0);
+            Check(Sec(w1, "v").Left < Sec(w1, "p").Left, "a visitor can be dropped in front");
+            drop(Sec(w1, "v"), 200);
+            Check(Sec(w1, "p").Left == 8 && Sec(w1, "v").Left == 200, "…and behind a tile that was never placed");
+            drop(Sec(w1, "v"), 0);
+            w1.AddTestBar(B, 1920, -1920); w1.Relayout();
+            Check(Sec(w1, "p").Left == 8, "…and leaves no hole when it goes home");
+
+            w1 = bar(new Widget[] { mk("p", 1, 100), mk("q", 2, 60) });
+            var dots = w1.Sections.First(s => s.Widgets[0] is HandleWidget);
+            ((HandleWidget)dots.Widgets[0]).Visible = true; w1.Relayout();
+            drop(Sec(w1, "q"), 420);
+            Check(dots.Left == 8 && dots.Left < Sec(w1, "p").Left, "the menu button stays first after a drop");
+            drop(dots, 40);
+            ((HandleWidget)dots.Widgets[0]).Visible = false; w1.Relayout();
+            Check(Sec(w1, "p").Left == 8, "…and dropped itself, it leaves no hole when it goes");
+
+            var lateOne = mk("n", 2, 100); lateOne.IsReady = false;
+            w1 = bar(new Widget[] { mk("p", 1, 100), lateOne, mk("q", 3, 100), mk("s", 4, 100) });
+            var moved = Sec(w1, "s");
+            moved.Press(moved.Left + 5, moved.Widgets[0]); moved.MoveTo(605);
+            lateOne.IsReady = true; w1.UpdateNow(lateOne);
+            moved.Release(false);
+            Check(moved.Left == 600 && placeOf(w1, "s") == 600 && placeOf(w1, "q") > 0 && Shown(Sec(w1, "n")) && NoOverlap(w1), "a tile that comes up during a drag does not undo the drop");
+
+            w1 = bar(new Widget[] { mk("q", 1, 150), mk("r", 2, 100), mk("s", 3, 100) });
+            put(w1, Anchor.Left, "q", 300); put(w1, Anchor.Left, "r", 408); w1.Relayout();   // "q" is wider just now than when "r" was placed
+            drop(Sec(w1, "s"), 0);
+            Check(placeOf(w1, "s") == 8 && placeOf(w1, "q") == 300 && placeOf(w1, "r") == 408, "a drop in front that reaches nobody moves nobody's place");
+
+            foreach (Anchor side in new[] { Anchor.Left, Anchor.Right })
+            {
+                w1 = bar(new Widget[] { mk("p", 1, 100), mk("s", 2, 100) });
+                put(w1, side, "p", 8); put(w1, side, "s", 400); w1.Relayout();
+                double over = Sec(w1, "p").Left + (side == Anchor.Left ? 40 : -40);
+                drop(Sec(w1, "s"), over);
+                double landed = Sec(w1, "s").Left;
+                drop(Sec(w1, "p"), side == Anchor.Left ? 450 : w1.Bars[0].W - 600);
+                Check(landed != over && Sec(w1, "s").Left == landed, "dropped partly over its neighbour: it remembers where it landed, also when that one leaves (" + side + ")");
+            }
+
+            Group("bar mode: a tile dropped remembers its screen");
+            var keepCfg = new Config(null);
+            Func<bool, Host> makeOne = barMode =>
+            {
+                var n = new Host(keepCfg, true, new Widget[] { new Fake("ka.one", "ka", 1, 100), new Fake("kb.one", "kb", 2, 100) }, barMode) { AutoSchedule = false };
+                n.Start(); n.AddTestBar(B, 1920, -1920);
+                foreach (var w in n.Widgets.ToList()) if (!(w is HandleWidget)) n.UpdateNow(w);
+                return n;
+            };
+            var today = makeOne(false); today.MoveToBar(Sec(today, "ka"), today.Bars[1], null);
+            var k = makeOne(true);
+            Check(k.BarOf(Sec(k, "ka")) == k.Bars[1], "it starts on the screen today's strip has it on");
+            drop(Sec(k, "ka"), 1000);
+            today = makeOne(false); today.MoveToBar(Sec(today, "ka"), today.Bars[0], null);
+            k = makeOne(true);
+            Check(k.BarOf(Sec(k, "ka")) == k.Bars[1] && Sec(k, "ka").X.HasValue, "dropped there in the new bar, it stays there whatever today's strip does later");
+
+            Group("bar mode: the menu button");
+            var late = new Fake("late.one", "late", 1, 100) { IsReady = false };
+            var e = NewBarHost(late);
+            Sec(e, "late").X = 300;
+            double delay = Host.HandleDelaySeconds;
+            Host.HandleDelaySeconds = -1;   // 0 would need the clock to have moved since the start
+            try { e.SetEnabled(late, true); } finally { Host.HandleDelaySeconds = delay; }
+            Check(e.Sections.First(s => s.Widgets[0] is HandleWidget).HasVisible, "a tile that has a place but nothing to show yet does not count: the menu can be reached");
+            late.IsReady = true; e.UpdateNow(late); e.SetEnabled(late, true);
+            Check(!e.Sections.First(s => s.Widgets[0] is HandleWidget).HasVisible, "…once it shows, the button goes");
         }
 
         /// <summary>A per-screen tile with a fixed width.</summary>

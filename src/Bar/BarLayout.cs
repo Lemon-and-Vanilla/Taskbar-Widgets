@@ -96,6 +96,9 @@ namespace TaskbarWidgets
                        .ThenBy(i => tiles[i].Rank).ThenBy(i => i).ToList();
         }
 
+        /// <summary>The tiles of one group, from its end of the bar (the centre: from the left).</summary>
+        public static List<int> Order(TileAsk[] tiles, Anchor anchor) { return Row(tiles, Enumerable.Range(0, tiles.Length).ToList(), anchor); }
+
         static double Width(TileAsk t) { return Clean(t.Width); }
         static double Clean(double v) { return double.IsNaN(v) || double.IsInfinity(v) || v < 0 ? 0 : v; }
 
