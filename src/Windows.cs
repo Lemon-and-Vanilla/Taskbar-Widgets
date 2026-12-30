@@ -336,7 +336,35 @@ namespace TaskbarWidgets
             // moves and releases in from its mouse hook (see MouseHook.cs).
         }
 
-        string LayoutKey { get { return "section:" + Plugin; } }
+        string StripKey { get { return "section:" + Plugin; } }
+        /// <summary>The new bar keeps places of its own, so switching back and forth loses nothing.</summary>
+        string LayoutKey { get { return host.BarMode ? "section:bar:" + Plugin : StripKey; } }
+
+        /// <summary>New bar: the part of the bar it is held by. One the owner never placed is in its starting group,
+        /// whatever its entry says (a layout copied from another PC keeps the anchor but loses the place).</summary>
+        public Anchor Anchor
+        {
+            get
+            {
+                Anchor first;
+                BarRules.FirstPlace(Plugin, out first);
+                if (!X.HasValue) return first;
+                switch (host.Config.GetStr("layout", LayoutKey, "anchor"))
+                {
+                    case "left": return Anchor.Left;
+                    case "center": return Anchor.Center;
+                    case "right": return Anchor.Right;
+                    default: return first;
+                }
+            }
+            set { host.Config.Set("layout", LayoutKey, "anchor", value == Anchor.Left ? "left" : value == Anchor.Center ? "center" : "right"); }
+        }
+
+        /// <summary>New bar: forget where the owner put it, its screen too.</summary>
+        public void ForgetPlace()
+        {
+            foreach (string k in new[] { "x", "anchor", "monitor" }) host.Config.Set("layout", LayoutKey, k, null);
+        }
 
         /// <summary>On a side taskbar: items one under the other, and <see cref="X"/>, <see cref="Left"/> and
         /// <see cref="Width"/> are measured down the taskbar instead of across it.</summary>
@@ -383,8 +411,15 @@ namespace TaskbarWidgets
         /// <summary>The monitor whose taskbar it sits on ("\\.\DISPLAY2"); null for the main taskbar.</summary>
         public string Monitor
         {
-            get { return host.Config.Get("layout", LayoutKey, "monitor") as string; }
-            set { host.Config.Set("layout", LayoutKey, "monitor", value); }
+            get
+            {
+                string m = host.Config.GetStr("layout", LayoutKey, "monitor");
+                if (!host.BarMode) return m;
+                // never moved in the new bar: it starts on the screen the strip has it on. "" = moved to the main screen.
+                m = m ?? host.Config.GetStr("layout", StripKey, "monitor");
+                return m == "" ? null : m;
+            }
+            set { host.Config.Set("layout", LayoutKey, "monitor", host.BarMode ? value ?? "" : value); }
         }
 
         public List<Widget> VisibleWidgets()
@@ -394,7 +429,7 @@ namespace TaskbarWidgets
 
         public bool HasVisible { get { return Widgets.Any(w => host.IsItemEnabled(w) && w.Visible); } }
         public bool Ready { get { return Widgets.Any(w => host.IsItemEnabled(w) && w.Visible && SafeReady(w)); } }
-        public bool Placed { get { return HasVisible && X.HasValue; } }
+        public bool Placed { get { return HasVisible && (host.BarMode || X.HasValue); } }
         public bool Dragging { get { return dragging; } }
         /// <summary>Where it starts along the taskbar (from the left, or from the top on a side taskbar).</summary>
         public double Left { get { double v = Vertical ? Canvas.GetTop(Root) : Canvas.GetLeft(Root); return double.IsNaN(v) ? 0 : v; } }
@@ -522,6 +557,7 @@ namespace TaskbarWidgets
             {
                 // let go over another monitor's taskbar: it moves there
                 if (!captureLost && host.DropOnOtherBar(this, pressX - host.BarLeftDip(this) - pressLeft)) return;
+                if (host.BarMode) { host.DropTile(this); return; }
                 X = Left;
                 Auto = false;
                 host.Relayout();

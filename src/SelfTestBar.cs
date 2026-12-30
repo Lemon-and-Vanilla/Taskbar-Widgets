@@ -118,5 +118,114 @@ namespace TaskbarWidgets
             Check(BarLayout.XFor(Anchor.Left, 120, 50, 1000) == 120 && BarLayout.XFor(Anchor.Right, 800, 50, 1000) == 150 && BarLayout.XFor(Anchor.Center, 430, 50, 1000) == 430, "what is remembered for a drop");
             Check(at(new[] { T(Anchor.Right, BarLayout.XFor(Anchor.Right, 800, 50, 1000), 50) }) == "800", "a tile dropped at the right comes back where it was dropped");
         }
+
+        /// <summary>A widget made only for the new bar.</summary>
+        class BarFake : Fake
+        {
+            public BarFake(string id, string plugin, int order, double width) : base(id, plugin, order, width) { }
+            public override bool BarOnly { get { return true; } }
+        }
+
+        static Host NewBarHost(params Widget[] ws)
+        {
+            var h = new Host(new Config(null), true, ws, true) { AutoSchedule = false };
+            h.Start();
+            return h;
+        }
+
+        static void TestBarHost()
+        {
+            Group("bar mode: today's widgets as tiles");
+            string B = "\\\\.\\DISPLAY2";
+            var cfg = new Config(null);
+            Func<bool, Host> make = barMode =>
+            {
+                var ws = new Widget[] { new Fake("weather.now", "weather", 1, 100), new Fake("system.cpu", "system", 2, 120), new Fake("spotify.now", "spotify", 3, 80),
+                                        new Fake("x.one", "x", 4, 60), new BarFake("only.one", "only", 5, 30) };
+                var n = new Host(cfg, true, ws, barMode) { AutoSchedule = false };
+                n.Start(); n.AddTestBar(B, 1920, -1920);
+                foreach (var w in n.Widgets.ToList()) if (!(w is HandleWidget)) n.UpdateNow(w);
+                return n;
+            };
+            var strip = make(false);
+            Check(strip.Widgets.All(w => w.Id != "only.one"), "a widget made for the new bar is not in today's strip");
+            strip.MoveToBar(Sec(strip, "x"), strip.Bars[1], null);               // in today's strip the owner keeps "x" on the other screen
+            Func<object> stripX = () => cfg.Get("layout", "section:weather", "x");
+            object stripWas = stripX();
+
+            var h = make(true);
+            var bar = h.Bars[0]; var left = h.Bars[1];
+            SectionView a = Sec(h, "weather"), b = Sec(h, "system"), c = Sec(h, "spotify"), d = Sec(h, "x"), o = Sec(h, "only");
+            var onlyW = (Fake)o.Widgets[0];
+            Func<string, object> placeOf = plugin => cfg.Get("layout", "section:bar:" + plugin, "x");
+            Func<List<string>> noRoom = () =>      // the entries under the menu's "no room" heading for the main screen
+            {
+                var l = h.LastMenu.Select(m => m.Label ?? "").ToList();
+                int i = l.IndexOf("NO ROOM ON THE MAIN MONITOR FOR");
+                return i < 0 ? new List<string>() : l.Skip(i + 1).TakeWhile(t => t != "").ToList();
+            };
+            Check(bar.H == Host.TileHeight && left.H == Host.TileHeight, "a tile is 40 high inside the 48 bar");
+            Check(a.Left == 8 && b.Left == 8 + a.Width + 8 && o.Left == b.Left + b.Width + 8, "starting order on the left: weather, system, then the rest");
+            Check(Math.Abs(c.Left + c.Width - (bar.W - 8)) < 0.01 && c.Anchor == Anchor.Right, "music starts at the right end");
+            Check(h.BarOf(d) == left && d.Left == 8, "a widget of today's starts on the screen it is on now");
+            Check(placeOf("weather") == null && Equals(stripX(), stripWas), "nothing is remembered until the owner puts a tile somewhere; the strip's places are untouched");
+            o.Press(o.Left + 5, onlyW); o.MoveTo(bar.W / 2); o.Release(false);
+            Check(o.Anchor == Anchor.Center && Math.Abs(o.Left + o.Width / 2 - bar.W / 2) < 1 && o.X.HasValue, "dropped in the middle: held in the centre, centred, and remembered");
+            Check(a.Left == 8 && b.Left == 8 + a.Width + 8 && placeOf("weather") == null, "the group it left stays as it was, with nothing remembered");
+            o.Press(o.Left + 5, onlyW); o.MoveTo(bar.W + 500); o.Release(false);
+            Check(o.Anchor == Anchor.Right && Math.Abs(o.Left + o.Width - (bar.W - 8)) < 0.01 && Math.Abs(c.Left + c.Width - (o.Left - 8)) < 0.01, "dropped at the right end: it takes the end, and music moves over");
+            Check(placeOf("spotify") != null && onlyW.Clicks == 0, "the tile it landed beside remembers its place too; a drag is never a click");
+            double was = o.Left, musicWas = c.Left, full = bar.W, tight = 8 + a.Width + 8 + b.Width + 8;
+            h.Relayout();
+            Check(Math.Abs(o.Left - was) < 0.01 && Math.Abs(c.Left - musicWas) < 0.01, "laid out again: nothing moves");
+            h.SetTestEdge(bar, Edge.Bottom, Host.TileHeight, tight);
+            Check(Shown(a) && Shown(b) && !Shown(c) && !Shown(o) && h.LeftOut(bar).Count == 2, "a bar with room for two: the last tiles are left out");
+            Check(NoOverlap(h) && a.Left >= 8 && b.Left + b.Width <= tight - 8 + 0.01, "…nothing overlaps, nothing runs off either end");
+            h.ShowMenu(a.Widgets[0]);
+            Check(noRoom().SequenceEqual(new[] { "Item spotify.now", "Item only.one" }), "…and the menu says which, and why");
+            h.CloseMenu(false);
+            h.ShowMenu(d.Widgets[0]);
+            Check(noRoom().Count == 2, "…from a tile on the other screen too");
+            h.CloseMenu(false);
+            h.SetTestEdge(bar, Edge.Bottom, Host.TileHeight, full);
+            h.ShowMenu(a.Widgets[0]);
+            Check(Shown(o) && Shown(c) && h.LeftOut(bar).Count == 0 && Math.Abs(o.Left - was) < 0.01 && noRoom().Count == 0, "room again: each is back where it was, and the menu says nothing");
+            h.CloseMenu(false);
+            h.MoveToBar(d, bar, null);                                            // the menu's "Move to main monitor"
+            Check(h.BarOf(d) == bar && d.Monitor == null, "moved to the main screen in the new bar");
+            var h2 = make(true);
+            Check(h2.BarOf(Sec(h2, "x")) == h2.Bars[0] && Sec(make(false), "x").Monitor == B, "…it is still there after a restart, and today's strip still has it on the other screen");
+            int ix = h.Sections.IndexOf(d);
+            h.HandleMouse(HookAction.LeftDown, ix, (int)d.Left + 10, 1050);
+            h.HandleMouse(HookAction.Move, ix, (int)d.Left + 40, 1050);
+            h.HandleMouse(HookAction.Move, ix, -1000, 1050);                      // the pointer is on the other screen now
+            Check(d.Dragging && h.BarOf(d) == left, "dragged onto the other screen: the tile is on that bar right away");
+            h.HandleMouse(HookAction.LeftUp, ix, -1000, 1050);
+            Check(h.BarOf(d) == left && d.Anchor == Anchor.Center && d.X.HasValue && NoOverlap(h), "…and let go in its middle: it lives there now, held in the centre");
+            var layout = new Dictionary<string, object> { { "section:bar:weather", new Dictionary<string, object> { { "x", 8.0 }, { "anchor", "right" }, { "monitor", B } } } };
+            var cleaned = (Dictionary<string, object>)Config.WithoutPlaces(layout)["section:bar:weather"];
+            Check(!cleaned.ContainsKey("x") && !cleaned.ContainsKey("monitor"), "a layout copied for another PC loses the bar's places and screens (the existing rule, unchanged)");
+            cfg.Set("layout", "section:bar:weather", "anchor", "right");          // all such a copy leaves behind
+            h.Relayout();
+            Check(a.Anchor == Anchor.Left && a.Left == 8, "an anchor without a place means nothing: the tile is at its starting place");
+            h.ResetLayout();
+            Check(o.Anchor == Anchor.Left && c.Anchor == Anchor.Right && !o.X.HasValue && h.BarOf(d) == left && NoOverlap(h), "Reset layout: every tile back at its starting place and screen");
+            Check(Equals(stripX(), stripWas) && Sec(make(false), "x").Monitor == B, "back to today's strip: everything where it was");
+
+            Group("bar mode: a tile that is only visiting");
+            var va = new Fake("va.one", "va", 1, 100); var vb = new Fake("vb.one", "vb", 2, 60);
+            var v = NewBarHost(va, vb);
+            var away = v.AddTestBar(B, 1920, -1920);
+            v.UpdateNow(va); v.UpdateNow(vb);
+            v.MoveToBar(Sec(v, "vb"), away, 300);
+            double? vbX = Sec(v, "vb").X;
+            v.Bars.Remove(away); v.Relayout();
+            Check(v.BarOf(Sec(v, "vb")) == v.Bars[0] && Shown(Sec(v, "vb")) && NoOverlap(v), "its screen is gone: it shows on the main one meanwhile");
+            Sec(v, "va").Press(Sec(v, "va").Left + 10, va); Sec(v, "va").MoveTo(298);   // just left of the visitor, so it is pushed
+            Sec(v, "va").Release(false);
+            Check(Sec(v, "va").X == 288 && Sec(v, "vb").Left > 300 && Sec(v, "vb").X == vbX && NoOverlap(v), "a drop beside it is remembered for the tile dropped, not for the visitor");
+            v.AddTestBar(B, 1920, -1920);
+            Check(v.BarOf(Sec(v, "vb")).Device == B && Math.Abs(Sec(v, "vb").Left - 300) < 0.01, "…so it is back in its place when its screen returns");
+        }
     }
 }

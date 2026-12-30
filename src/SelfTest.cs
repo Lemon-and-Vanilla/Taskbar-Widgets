@@ -147,7 +147,7 @@ namespace TaskbarWidgets
                 foreach (var group in new Action[]
                 {
                     TestLayoutMath, TestJson, TestConfig, TestWeatherFormatting, TestWeatherRendering, TestHost,
-                    TestMonitors, TestTurnedOff, TestSideTaskbar, TestShellTaskbar, TestBarSwitch, TestBarLayout, TestKeepJoined,
+                    TestMonitors, TestTurnedOff, TestSideTaskbar, TestShellTaskbar, TestBarSwitch, TestBarLayout, TestBarHost, TestKeepJoined,
                     TestFootballField, TestLumen, TestProfiles, TestMoveItems, TestHumidity, TestCustomWidgets,
                     TestSettingsWindow, TestDetach, TestCanvas, TestCanvasFeed, TestWeatherCharts, TestEnso,
                     TestSports, TestUpdateRequests, TestInstantPlayPause, TestNwsAlerts, TestHookLogic, TestHookClicks,

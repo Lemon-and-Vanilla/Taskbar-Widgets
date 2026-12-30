@@ -18,5 +18,23 @@ namespace TaskbarWidgets
             if (!switchOn || !windows11) return weHidIt ? BarStart.GiveBackThenStrip : BarStart.Strip;
             return foreignFirst ? BarStart.RefuseForeign : BarStart.TakeOver;
         }
+
+        /// <summary>Where a tile goes until the owner puts it somewhere: its group, and its rank there (lower = nearer the
+        /// group's end of the bar).</summary>
+        public static int FirstPlace(string kind, out Anchor anchor)
+        {
+            switch (kind)
+            {
+                case "core": anchor = Anchor.Left; return -1;   // the ⋯ handle
+                case "weather": anchor = Anchor.Left; return 0;
+                case "system": anchor = Anchor.Left; return 1;
+                case "start": anchor = Anchor.Center; return 0;
+                case "desktop": anchor = Anchor.Right; return 0;
+                case "clock": anchor = Anchor.Right; return 1;
+                case "quick": anchor = Anchor.Right; return 2;
+                case "spotify": anchor = Anchor.Right; return 3;
+                default: anchor = Anchor.Left; return 10;
+            }
+        }
     }
 }

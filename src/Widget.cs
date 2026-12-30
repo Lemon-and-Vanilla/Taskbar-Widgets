@@ -26,6 +26,8 @@ namespace TaskbarWidgets
         public virtual double IntervalSeconds { get { return 60; } }
         /// <summary>Widgets with the same key share one pop-up.</summary>
         public virtual string PanelKey { get { return Id; } }
+        /// <summary>Made only for the new bar: today's strip leaves it out.</summary>
+        public virtual bool BarOnly { get { return false; } }
         /// <summary>Space on each side of this item inside its section.</summary>
         public virtual double ItemPadding { get { return SectionView.ItemPad; } }
         /// <summary>Width of this widget's pop-up content (0 = the host's default).</summary>

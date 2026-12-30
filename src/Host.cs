@@ -19,7 +19,7 @@ using System.Windows.Threading;
 
 namespace TaskbarWidgets
 {
-    public class Host
+    public partial class Host
     {
         public const double SectionGap = 26;      // minimum space between sections (divider sits in the middle)
         public const double DividerMaxGap = 60;   // sections further apart than this get no divider
@@ -29,6 +29,8 @@ namespace TaskbarWidgets
 
         public readonly Config Config;
         public readonly bool Headless;
+        /// <summary>The new bar: widgets are tiles with places of their own (see Bar\HostBar.cs). Set for the whole run.</summary>
+        public readonly bool BarMode;
         public readonly Dispatcher Dispatcher;
         public readonly Canvas Root = new Canvas();   // the main taskbar's bar (Bars[0])
         public readonly List<SectionView> Sections = new List<SectionView>();
@@ -59,7 +61,10 @@ namespace TaskbarWidgets
             /// <summary>The room sections may use.</summary>
             public double Usable { get { return TrayLeft > Length / 2 && TrayLeft < Length ? TrayLeft - 8 : Length; } }
             /// <summary>Space between sections (less on a side taskbar, where height is scarce).</summary>
-            public double Gap { get { return Vertical ? 14 : SectionGap; } }
+            public double Gap { get { return Tiles ? BarLayout.Gap : Vertical ? 14 : SectionGap; } }
+            /// <summary>A bar of the new kind; the tiles it had no room for, in the order they were laid out.</summary>
+            public bool Tiles;
+            public List<SectionView> NoRoom = new List<SectionView>();
             public RECT Rect, Mon;
             public bool HaveRect, TopDocked, Fullscreen, Hidden = true;
             public DateTime FadeStartedUtc = DateTime.UtcNow;
@@ -110,17 +115,20 @@ namespace TaskbarWidgets
             get { return System.IO.Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location); }
         }
 
-        public Host(Config config, bool headless, IEnumerable<Widget> customWidgets = null)
+        public Host(Config config, bool headless, IEnumerable<Widget> customWidgets = null, bool barMode = false)
         {
+            BarMode = barMode;
             Config = config;
             Headless = headless;
             Dispatcher = Dispatcher.CurrentDispatcher;
             bars.Add(new Bar { Primary = true, Root = Root, Hidden = headless ? false : true });
+            if (barMode) MakeTileBar(bars[0]);
             Theme.Crisp(Root);
             Root.Width = TbW;
             Root.Height = TbH;
 
             var found = customWidgets != null ? customWidgets.ToList() : Discover();
+            if (!barMode) found.RemoveAll(w => w.BarOnly);
             found.AddRange(CustomStore.Load(config).Select(d => (Widget)new CustomWidget(d)));   // the ones made in Settings
             var seen = new HashSet<string>();
             foreach (var w in found.OrderBy(x => SafeOrder(x)).ThenBy(x => x.Id, StringComparer.Ordinal))
@@ -506,7 +514,7 @@ namespace TaskbarWidgets
         /// <summary>Test hook: another monitor's taskbar, without a window. Screen position in physical pixels.</summary>
         public Bar AddTestBar(string device, double width, int screenLeft)
         {
-            var b = new Bar { Device = device, Root = new Canvas(), W = width, H = TbH, Hidden = false, HaveRect = true,
+            var b = new Bar { Device = device, Root = new Canvas(), W = width, H = TbH, Tiles = BarMode, Hidden = false, HaveRect = true,
                               Rect = new RECT { Left = screenLeft, Top = 1032, Right = screenLeft + (int)width, Bottom = 1080 },
                               Mon = new RECT { Left = screenLeft, Top = 0, Right = screenLeft + (int)width, Bottom = 1080 } };
             b.Root.Width = width; b.Root.Height = TbH;
@@ -547,6 +555,7 @@ namespace TaskbarWidgets
         public void MoveToBar(SectionView s, Bar b, double? x)
         {
             if (s == null || b == null) return;
+            if (BarMode) { MoveTileToBar(s, b, x); return; }
             s.Monitor = b.Primary ? null : b.Device;
             s.SetVertical(b.Vertical);
             s.Sync();
@@ -594,12 +603,7 @@ namespace TaskbarWidgets
                 s.Monitor = b.Primary ? null : b.Device;
                 s.SetVertical(b.Vertical);
                 s.Sync();
-                if (s.Root.Parent != b.Root)
-                {
-                    var old = s.Root.Parent as Panel;
-                    if (old != null) old.Children.Remove(s.Root);
-                    b.Root.Children.Add(s.Root);
-                }
+                PutOnBar(s);
                 s.Root.Visibility = Visibility.Visible;
                 OnDragStart(s);
                 grab = Math.Min(grab, s.Width);   // turned sideways: it may be shorter now
@@ -777,7 +781,7 @@ namespace TaskbarWidgets
         {
             // a small "⋯" so the menu stays reachable when nothing else is on the bar
             // "on the bar" = already placed, or about to be (has data, just not laid out yet)
-            bool anyOther = Sections.Any(s => s.Plugin != handle.Plugin && s.HasVisible && (s.X.HasValue || s.Ready));
+            bool anyOther = Sections.Any(s => s.Plugin != handle.Plugin && s.HasVisible && ((!BarMode && s.X.HasValue) || s.Ready));   // a tile shows only once it is ready
             bool update = Updater.Available != null;   // and while an update waits, with a dot, so it gets noticed
             bool want = update || (!anyOther && (DateTime.UtcNow - startedUtc).TotalSeconds > HandleDelaySeconds);
             handle.ShowDot(update);
@@ -812,6 +816,7 @@ namespace TaskbarWidgets
         {
             foreach (var s in Sections) s.Sync();
             if (Sections.Any(s => s.Dragging)) return;   // finish the drag first; Release() lays out again
+            if (BarMode) { RelayoutTiles(); return; }
 
             bool changed = false;
             foreach (var s in Sections)
@@ -827,13 +832,7 @@ namespace TaskbarWidgets
             foreach (var s in Sections)
             {
                 if (s.Vertical != BarOf(s).Vertical) { s.SetVertical(BarOf(s).Vertical); s.Sync(); }
-                var root = BarOf(s).Root;
-                if (s.Root.Parent != root)
-                {
-                    var old = s.Root.Parent as Panel;
-                    if (old != null) old.Children.Remove(s.Root);
-                    root.Children.Add(s.Root);
-                }
+                PutOnBar(s);
             }
             bool allReady = Sections.All(s => !s.HasVisible || s.Ready);
             foreach (var bar in bars)
@@ -893,6 +892,16 @@ namespace TaskbarWidgets
             foreach (var s in Sections)
                 if (!s.Placed) { s.Root.Visibility = Visibility.Hidden; s.ClearHover(); }
             if (changed) Config.SaveSoon();
+        }
+
+        /// <summary>A section's view belongs in its own bar's strip.</summary>
+        void PutOnBar(SectionView s)
+        {
+            var root = BarOf(s).Root;
+            if (s.Root.Parent == root) return;
+            var old = s.Root.Parent as Panel;
+            if (old != null) old.Children.Remove(s.Root);
+            root.Children.Add(s.Root);
         }
 
         /// <summary>Sections joined by a divider stay joined: when one grows or shrinks, the ones joined after it
@@ -956,7 +965,11 @@ namespace TaskbarWidgets
 
         public void ResetLayout()
         {
-            foreach (var s in Sections) { s.X = null; s.Auto = false; s.Monitor = null; }
+            foreach (var s in Sections)
+            {
+                if (BarMode) s.ForgetPlace();
+                else { s.X = null; s.Auto = false; s.Monitor = null; }
+            }
             Config.SaveSoon();   // not on the UI thread: a held file would freeze the bar (the save at quit is direct)
             Relayout();
         }
@@ -1368,6 +1381,7 @@ namespace TaskbarWidgets
                 string plugin = w.Plugin;
                 list.Add(MenuEntry.Item("Refresh now", delegate { RefreshNow(plugin); }));
             }
+            if (BarMode) AddNoRoom(list);
             list.Add(MenuEntry.Separator());
             list.Add(MenuEntry.Header("SHOW ON TASKBAR"));
             foreach (var x in widgets.Where(x => !(x is HandleWidget)))
