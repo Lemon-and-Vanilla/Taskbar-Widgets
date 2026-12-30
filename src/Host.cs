@@ -1028,7 +1028,7 @@ namespace TaskbarWidgets
 
             IntPtr tray = bar.Tray;
             RECT r = new RECT();
-            bool ok = tray != IntPtr.Zero && Native.GetWindowRect(tray, out r) && r.Height > 0 && r.Width > 0 && Math.Max(r.Width, r.Height) > 2 * Math.Min(r.Width, r.Height);
+            bool ok = LayoutMath.TaskbarUsable(tray != IntPtr.Zero && Native.GetWindowRect(tray, out r), Native.IsWindowVisible(tray), r);
             int onScreen = 0;
             if (ok)
             {

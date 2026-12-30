@@ -190,6 +190,13 @@ namespace TaskbarWidgets
 
         static double Clean(double v) { return double.IsNaN(v) || double.IsInfinity(v) ? 0 : v; }
 
+        /// <summary>Can the strip sit on this taskbar? One that another program has hidden keeps its rectangle, and the
+        /// strip would be drawn over that program's own bar.</summary>
+        public static bool TaskbarUsable(bool exists, bool visible, RECT r)
+        {
+            return exists && visible && r.Height > 0 && r.Width > 0 && Math.Max(r.Width, r.Height) > 2 * Math.Min(r.Width, r.Height);
+        }
+
         /// <summary>Should the bar be hidden? Uses different thresholds for hiding and showing so the
         /// fade runs alongside an auto-hide taskbar's slide without flickering.</summary>
         /// <summary>Is this window (above the taskbar in z-order) a full-screen app hiding that monitor's taskbar?

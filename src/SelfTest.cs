@@ -18,7 +18,7 @@ using TaskbarWidgets.Widgets;
 
 namespace TaskbarWidgets
 {
-    public static class SelfTest
+    public static partial class SelfTest
     {
         static readonly List<string> Lines = new List<string>();
         static int passed, failed;
@@ -149,6 +149,7 @@ namespace TaskbarWidgets
                 TestMonitors();
                 TestTurnedOff();
                 TestSideTaskbar();
+                TestShellTaskbar();
                 TestKeepJoined();
                 TestFootballField();
                 TestLumen();

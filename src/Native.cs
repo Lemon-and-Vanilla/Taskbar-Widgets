@@ -99,21 +99,64 @@ namespace TaskbarWidgets
         public static void AddExStyle(IntPtr hwnd, int bits) { if (hwnd != IntPtr.Zero) SetExStyle(hwnd, GetExStyle(hwnd) | (uint)bits); }
         public static void RemoveExStyle(IntPtr hwnd, int bits) { if (hwnd != IntPtr.Zero) SetExStyle(hwnd, GetExStyle(hwnd) & ~(long)(uint)bits); }
 
-        public static IntPtr Taskbar() { return FindWindow("Shell_TrayWnd", null); }
-
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string title);
+        [DllImport("user32.dll")] static extern IntPtr GetShellWindow();
 
-        /// <summary>The taskbars on the other monitors (when Windows shows the taskbar on all displays).</summary>
-        public static List<IntPtr> SecondaryTaskbars()
+        /// <summary>The process that is Windows' shell (it owns the desktop and the taskbar); 0 while there is none
+        /// (signing in, the shell restarting).</summary>
+        public static uint ShellPid() { return PidOf(GetShellWindow()); }
+
+        /// <summary>The process a window belongs to; 0 for no window.</summary>
+        public static uint PidOf(IntPtr hwnd)
         {
-            var list = new List<IntPtr>();
+            uint pid = 0;
+            if (hwnd != IntPtr.Zero) GetWindowThreadProcessId(hwnd, out pid);
+            return pid;
+        }
+
+        /// <summary>Every top-level window of this class with its process, top of the stack first.</summary>
+        static List<KeyValuePair<IntPtr, uint>> WindowsOfClass(string cls)
+        {
+            var list = new List<KeyValuePair<IntPtr, uint>>();
             IntPtr h = IntPtr.Zero;
             for (int i = 0; i < 16; i++)
             {
-                h = FindWindowEx(IntPtr.Zero, h, "Shell_SecondaryTrayWnd", null);
+                h = FindWindowEx(IntPtr.Zero, h, cls, null);
                 if (h == IntPtr.Zero) break;
-                list.Add(h);
+                list.Add(new KeyValuePair<IntPtr, uint>(h, PidOf(h)));
             }
+            return list;
+        }
+
+        /// <summary>Every main-taskbar window there is. More than one while another program stands in for the taskbar.</summary>
+        public static List<KeyValuePair<IntPtr, uint>> TaskbarWindows() { return WindowsOfClass("Shell_TrayWnd"); }
+
+        /// <summary>The first of these that is the shell's own; none rather than someone else's.</summary>
+        public static IntPtr PickTaskbar(IList<KeyValuePair<IntPtr, uint>> inStackOrder, uint shellPid)
+        {
+            if (shellPid != 0)
+                foreach (var w in inStackOrder) if (w.Value == shellPid) return w.Key;
+            return IntPtr.Zero;
+        }
+
+        /// <summary>Is another program's taskbar window first in line? Never while there is no shell: its taskbar can be
+        /// there a moment before the shell can be told by.</summary>
+        public static bool FirstIsForeign(IList<KeyValuePair<IntPtr, uint>> inStackOrder, uint shellPid)
+        {
+            return shellPid != 0 && inStackOrder.Count > 0 && inStackOrder[0].Value != shellPid;
+        }
+
+        /// <summary>Windows' own main taskbar, not just the first window with its name.</summary>
+        public static IntPtr Taskbar() { return PickTaskbar(TaskbarWindows(), ShellPid()); }
+        public static bool TaskbarIsForeign() { return FirstIsForeign(TaskbarWindows(), ShellPid()); }
+
+        /// <summary>Windows' own taskbars on the other monitors (when it shows the taskbar on all displays).</summary>
+        public static List<IntPtr> SecondaryTaskbars()
+        {
+            var list = new List<IntPtr>();
+            uint shell = ShellPid();
+            if (shell != 0)
+                foreach (var w in WindowsOfClass("Shell_SecondaryTrayWnd")) if (w.Value == shell) list.Add(w.Key);
             return list;
         }
 
