@@ -347,7 +347,7 @@ namespace TaskbarWidgets
             get
             {
                 Anchor first;
-                BarRules.FirstPlace(Plugin, out first);
+                BarRules.FirstPlace(PerScreen.KindOf(Plugin), out first);
                 if (!X.HasValue) return first;
                 switch (host.Config.GetStr("layout", LayoutKey, "anchor"))
                 {

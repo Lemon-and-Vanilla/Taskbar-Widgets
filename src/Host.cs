@@ -181,6 +181,7 @@ namespace TaskbarWidgets
         {
             ClosePanel(false);
             CloseMenu(false);
+            SyncCopies();   // another profile may name other screens for them, or know none
             foreach (var s in Sections) ApplySavedOrder(s);
             foreach (var w in widgets.ToList())
             {
@@ -371,6 +372,7 @@ namespace TaskbarWidgets
                 bars[0].Tray = Native.Taskbar();
                 OpenWindow(bars[0]);
                 RefreshBars();
+                SyncCopies();
                 mouse = new MouseHook();
                 mouse.OnAction = OnHook;
                 mouse.Start();
@@ -508,6 +510,7 @@ namespace TaskbarWidgets
             }
             // the main bar's own monitor name (so a section moved back there is recognised either way)
             if (bars[0].Tray != IntPtr.Zero) bars[0].Device = Native.MonitorDevice(bars[0].Tray);
+            SyncCopies();   // each time, not only when a bar came or went: another PC on the same profile may have named other screens
             if (changed) Relayout();
         }
 
@@ -554,7 +557,7 @@ namespace TaskbarWidgets
         /// <summary>Put a section on another taskbar (x: where on it, or null for the next free spot).</summary>
         public void MoveToBar(SectionView s, Bar b, double? x)
         {
-            if (s == null || b == null) return;
+            if (s == null || b == null || !CanLeaveScreen(s)) return;
             if (BarMode) { MoveTileToBar(s, b, x); return; }
             s.Monitor = b.Primary ? null : b.Device;
             s.SetVertical(b.Vertical);
@@ -570,7 +573,7 @@ namespace TaskbarWidgets
         /// <paramref name="grab"/>: where on the section it was held (DIPs from its left edge).</summary>
         public bool DropOnOtherBar(SectionView s, double grab)
         {
-            if (Headless) return false;
+            if (Headless || !CanLeaveScreen(s)) return false;
             POINT p;
             if (!Native.GetCursorPos(out p)) return false;
             var from = BarOf(s);
@@ -593,7 +596,7 @@ namespace TaskbarWidgets
         /// False if it stays where it is.</summary>
         public bool DragAcross(SectionView s, int x, int y)
         {
-            if (s == null || !s.Dragging) return false;
+            if (s == null || !s.Dragging || !CanLeaveScreen(s)) return false;
             var from = BarOf(s);
             if (from.HaveRect && OnMonitor(from, x, y)) return false;
             foreach (var b in bars)
@@ -636,7 +639,7 @@ namespace TaskbarWidgets
         // ---- widgets: updates ------------------------------------------------------------
         public bool IsItemEnabled(Widget w)
         {
-            return w is HandleWidget || Config.GetBool("layout", w.Id, "enabled", true);
+            return w is HandleWidget || Config.GetBool("layout", SwitchId(w), "enabled", true);
         }
 
         public SectionView SectionOf(Widget w) { return Sections.FirstOrDefault(s => s.Widgets.Contains(w)); }
@@ -944,20 +947,24 @@ namespace TaskbarWidgets
         public void SetEnabled(Widget w, bool on)
         {
             if (w is HandleWidget) return;
-            if (!on && widgets.Count(x => !(x is HandleWidget) && IsItemEnabled(x)) <= 1 && IsItemEnabled(w))
+            if (!on && OnePerSwitch(widgets).Count(x => !(x is HandleWidget) && IsItemEnabled(x)) <= 1 && IsItemEnabled(w))
             {
                 Log.Write("kept \"" + w.Title + "\" on: it is the last item enabled");
                 return;
             }
             Log.Write((on ? "showing" : "hiding") + " item: " + w.Title);
-            Config.Set("layout", w.Id, "enabled", on);
+            Config.Set("layout", SwitchId(w), "enabled", on);
             Config.SaveSoon();   // not on the UI thread: a held file would freeze the bar (the save at quit is direct)
-            if (on) Interlocked.Exchange(ref wstate[w].LastTicks, 0);
-            if (!on && panelWidget == w) ClosePanel(true);
-            // turned off: it's no longer on screen, so its animations and live readers stop (turned on: they go again)
-            var sec = SectionOf(w);
-            bool visibleNow = on && (sec == null || !BarOf(sec).Hidden);
-            Try(w.Id + ".OnBarShownChanged", delegate { w.OnBarShownChanged(visibleNow); });
+            foreach (var x in widgets.Where(x => SwitchId(x) == SwitchId(w)).ToList())   // just the one, or every copy of a per-screen tile
+            {
+                var item = x;
+                if (on) Interlocked.Exchange(ref wstate[item].LastTicks, 0);
+                if (!on && panelWidget == item) ClosePanel(true);
+                // turned off: it's no longer on screen, so its animations and live readers stop (turned on: they go again)
+                var sec = SectionOf(item);
+                bool visibleNow = on && (sec == null || !BarOf(sec).Hidden);
+                Try(item.Id + ".OnBarShownChanged", delegate { item.OnBarShownChanged(visibleNow); });
+            }
             UpdateHandle();
             Relayout();
             if (on) Try("schedule", Schedule);
@@ -965,11 +972,8 @@ namespace TaskbarWidgets
 
         public void ResetLayout()
         {
-            foreach (var s in Sections)
-            {
-                if (BarMode) s.ForgetPlace();
-                else { s.X = null; s.Auto = false; s.Monitor = null; }
-            }
+            if (BarMode) ResetTiles();
+            else foreach (var s in Sections) { s.X = null; s.Auto = false; s.Monitor = null; }
             Config.SaveSoon();   // not on the UI thread: a held file would freeze the bar (the save at quit is direct)
             Relayout();
         }
@@ -1362,7 +1366,7 @@ namespace TaskbarWidgets
                 Try(w.Id + ".MenuItems", delegate { own = w.MenuItems(); });
                 if (own != null) list.AddRange(own.Where(e => e != null));
                 var sec = SectionOf(w);
-                if (sec != null && bars.Count > 1)
+                if (sec != null && bars.Count > 1 && CanLeaveScreen(sec))
                 {
                     var here = BarOf(sec);
                     foreach (var b in bars)
@@ -1384,7 +1388,7 @@ namespace TaskbarWidgets
             if (BarMode) AddNoRoom(list);
             list.Add(MenuEntry.Separator());
             list.Add(MenuEntry.Header("SHOW ON TASKBAR"));
-            foreach (var x in widgets.Where(x => !(x is HandleWidget)))
+            foreach (var x in OnePerSwitch(widgets.Where(x => !(x is HandleWidget))))
             {
                 var item = x;
                 list.Add(MenuEntry.Check(item.Title ?? item.Id, IsItemEnabled(item), delegate { SetEnabled(item, !IsItemEnabled(item)); }));

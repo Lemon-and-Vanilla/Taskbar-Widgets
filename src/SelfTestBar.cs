@@ -5,6 +5,8 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
 
 namespace TaskbarWidgets
 {
@@ -226,6 +228,105 @@ namespace TaskbarWidgets
             Check(Sec(v, "va").X == 288 && Sec(v, "vb").Left > 300 && Sec(v, "vb").X == vbX && NoOverlap(v), "a drop beside it is remembered for the tile dropped, not for the visitor");
             v.AddTestBar(B, 1920, -1920);
             Check(v.BarOf(Sec(v, "vb")).Device == B && Math.Abs(Sec(v, "vb").Left - 300) < 0.01, "…so it is back in its place when its screen returns");
+        }
+
+        /// <summary>A per-screen tile with a fixed width.</summary>
+        class FakeCopy : PerScreenWidget
+        {
+            readonly double width;
+            public FakeCopy(string kind, int copy, double width) : base(kind, copy) { this.width = width; }
+            public override string Title { get { return "Item " + Kind; } }
+            protected override FrameworkElement CreateView() { return new Border { Width = width, Height = 20 }; }
+        }
+
+        static void TestPerScreen()
+        {
+            Group("a tile on every screen: which copy goes where");
+            string B = "\\\\.\\DISPLAY2", C = "\\\\.\\DISPLAY3"; string[] nn;
+            Func<string[], string[], string> run = (screens, names) => string.Join(",", PerScreen.Assign(screens, names, out nn)) + " | " + string.Join(",", nn.Select(n => n ?? "main"));
+            Check(run(new string[] { null }, new string[0]) == "1 | main", "one screen, nothing yet: the first copy, on the main screen");
+            Check(run(new string[] { null, B }, new string[0]) == "1,2 | main," + B, "two screens: a copy each");
+            Check(run(new string[] { null, B }, new string[] { null, null }) == "1,2 | main," + B, "a layout from another PC (no screens named): the second copy takes the other screen");
+            Check(run(new string[] { null }, new string[] { null, B }) == "1 | main," + B, "its screen is gone: the copy is kept, and still names it");
+            Check(run(new string[] { null, B }, new string[] { null, B }) == "1,2 | main," + B, "…so it is back in place when the screen returns");
+            Check(run(new string[] { null, C }, new string[] { null, B }) == "1,2 | main," + C, "the screen comes back under another name, or the main display changed: the left-over copy takes it");
+            Check(run(new string[] { null, B }, new string[] { null, B, B }) == "1,2 | main," + B + "," + B, "two copies name one screen: the lower number has it, the other waits");
+            Check(run(new string[] { null, B, C }, new string[] { null, B }) == "1,2,3 | main," + B + "," + C, "a third screen: a new copy only now");
+            Check(PerScreen.KindOf("clock#2") == "clock" && PerScreen.KindOf("weather") == "weather", "the kind of a copy");
+
+            Group("a tile on every screen: in the host");
+            var kinds = PerScreen.Kinds.ToList();                                  // the real kinds stay out of this check
+            PerScreen.Kinds.Clear();
+            PerScreen.Kinds.Add(new PerScreenKind { Kind = "tk", Make = n => new FakeCopy("tk", n, 50) });
+            try
+            {
+                var once = new Fake("a.one", "a", 1, 100);
+                var h = NewBarHost(once); h.UpdateNow(once); h.SyncCopies();
+                Check(h.Sections.Count(s => s.Plugin.StartsWith("tk#")) == 1 && h.BarOf(Sec(h, "tk#1")) == h.Bars[0] && Shown(Sec(h, "tk#1")), "one screen: one copy, on it, showing");
+                var left = h.AddTestBar(B, 1920, -1920); h.SyncCopies();
+                Check(h.BarOf(Sec(h, "tk#2")) == left && h.Config.GetNum("layout", "tk", "copies") == 2, "a second screen gets a copy of its own");
+                Func<Widget, List<string>> menuOf = w => { h.ShowMenu(w); return h.LastMenu.Select(m => m.Label ?? "").ToList(); };
+                var c2 = Sec(h, "tk#2");
+                Check(!menuOf(c2.Widgets[0]).Any(t => t.StartsWith("Move to")) && menuOf(once).Any(t => t.StartsWith("Move to")), "a copy cannot be sent to another screen; a tile that exists once can");
+                Check(menuOf(once).Count(t => t == "Item tk") == 1, "the menu's list names it once");
+                h.CloseMenu(false);
+                h.MoveToBar(c2, h.Bars[0], null);
+                Check(!h.CanLeaveScreen(c2) && h.CanLeaveScreen(Sec(h, "a")) && h.BarOf(c2) == left, "…nor by any other way of moving a tile");
+                int i2 = h.Sections.IndexOf(c2);
+                h.HandleMouse(HookAction.LeftDown, i2, -1920 + (int)c2.Left + 10, 1050);
+                h.HandleMouse(HookAction.Move, i2, -1920 + (int)c2.Left + 40, 1050);
+                h.HandleMouse(HookAction.Move, i2, 500, 1050);                    // the pointer is on the main screen now
+                Check(c2.Dragging && h.BarOf(c2) == left, "dragged onto the other screen: the copy stays on its own bar");
+                h.HandleMouse(HookAction.LeftUp, i2, 500, 1050);
+                Check(h.BarOf(c2) == left && c2.Anchor == Anchor.Right && c2.Left + c2.Width <= left.W - 8 + 0.01, "…and is dropped at the end of it");
+                double keep = c2.Left;
+                h.MoveToBar(Sec(h, "a"), left, null);
+                h.Bars.Remove(left); h.SyncCopies(); h.Relayout();
+                Check(h.Sections.All(s => s.Plugin != "tk#2") && h.Config.GetNum("layout", "section:bar:tk#2", "x") != null, "its screen goes away: the copy is not shown, its place is kept");
+                Check(h.BarOf(Sec(h, "a")) == h.Bars[0] && Shown(Sec(h, "a")), "…and a tile that exists once shows on the main screen until its own is back");
+                left = h.AddTestBar(B, 1920, -1920); h.SyncCopies();
+                Check(Math.Abs(Sec(h, "tk#2").Left - keep) < 0.01 && h.BarOf(Sec(h, "a")) == left, "the screen comes back: both are where they were left");
+                h.SetTestEdge(left, Edge.Bottom, Host.TileHeight, 30);
+                Check(Shown(Sec(h, "tk#2")) && !Shown(Sec(h, "a")) && h.LeftOut(left).Count == 1, "a bar with no room at all: the per-screen tile stays, the other is left out");
+                h.SetTestEdge(left, Edge.Bottom, Host.TileHeight, 1920);
+                h.SetEnabled(Sec(h, "tk#1").Widgets[0], false);
+                Check(!Shown(Sec(h, "tk#1")) && !Shown(Sec(h, "tk#2")), "switched off once: off on every screen");
+                h.SetEnabled(Sec(h, "tk#1").Widgets[0], true);
+                h.ResetLayout();
+                Check(h.BarOf(Sec(h, "tk#2")) == left && h.BarOf(Sec(h, "tk#1")) == h.Bars[0], "Reset layout: each copy stays on its own screen");
+                Check(h.Sections.Count(s => s.Plugin.StartsWith("tk#")) == 2, "…and nothing doubles up");
+                var before = h.Sections.ToList();
+                h.SyncCopies();
+                Check(h.Sections.SequenceEqual(before), "asked again with nothing changed: nothing is remade");
+
+                h.SetEnabled(once, false);
+                h.SetEnabled(Sec(h, "tk#2").Widgets[0], false);
+                Check(h.IsItemEnabled(Sec(h, "tk#1").Widgets[0]) && h.IsItemEnabled(Sec(h, "tk#2").Widgets[0]), "the last thing on the bar cannot be switched off, and two copies count as one thing");
+                h.SetEnabled(once, true);
+
+                h.Config.Set("layout", "section:bar:tk#2", "x", 500);
+                string spare = h.Config.NewProfile("Spare");
+                h.Config.Set("layout", "tk", "copies", null);           // a profile from before there were copies
+                h.Config.Set("layout", "section:bar:tk#2", "monitor", null);
+                h.ReloadLayout();
+                Check(h.Sections.Count(s => s.Plugin.StartsWith("tk#")) == 2 && h.BarOf(Sec(h, "tk#1")) == h.Bars[0] && h.BarOf(Sec(h, "tk#2")) == left, "a profile that knows no copies: every screen still has exactly one");
+                Check(h.SwitchProfile(spare) && h.BarOf(Sec(h, "tk#2")) == left && Sec(h, "tk#2").X == 500, "…and switching to one that does puts each in its place");
+
+                PerScreen.Kinds[0].MainOnly = true; h.SyncCopies();
+                Check(h.Sections.Count(s => s.Plugin.StartsWith("tk#")) == 1 && h.BarOf(Sec(h, "tk#1")) == h.Bars[0], "a tile for the main screen only: no copy elsewhere");
+                PerScreen.Kinds[0].MainOnly = false; h.SyncCopies();
+
+                var page = new SettingsView(h); page.Show(SettingsView.WidgetsPage);
+                Check(ByTag<UiToggle>(page.Root, "show:tk#1") != null && ByTag<UiToggle>(page.Root, "show:tk#2") == null && ByTag<UiToggle>(page.Root, "show:a.one") != null, "Settings lists it once too");
+                h.Bars.Remove(left); h.SyncCopies();
+                var nameless = h.AddTestBar("", 1920, 2560); h.SyncCopies();
+                Check(h.Config.GetNum("layout", "tk", "copies") == 2 && h.BarOf(Sec(h, "tk#1")) == h.Bars[0] && h.Sections.Count(s => s.Plugin.StartsWith("tk#")) == 1,
+                      "a screen Windows gives no name: no copy for it (its name could never be remembered, and the settings would be written over and over)");
+                h.Bars.Remove(nameless);
+                h.ResetLayout();
+                Check(h.Config.GetNum("layout", "section:bar:tk#2", "x") == null, "Reset layout also resets the copy whose screen is off just now");
+            }
+            finally { PerScreen.Kinds.Clear(); PerScreen.Kinds.AddRange(kinds); }
         }
     }
 }

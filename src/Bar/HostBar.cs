@@ -33,7 +33,7 @@ namespace TaskbarWidgets
             var shown = new HashSet<SectionView>();
             foreach (var bar in bars)
             {
-                var tiles = Sections.Where(s => s.HasVisible && s.Ready && BarOf(s) == bar).ToList();
+                var tiles = SectionsInOrder().Where(s => s.HasVisible && s.Ready && BarOf(s) == bar).ToList();
                 double[] left = BarLayout.Place(tiles.Select(s => Ask(s)).ToArray(), bar.W);
                 bar.NoRoom = tiles.Where((s, i) => double.IsNaN(left[i])).ToList();
                 for (int i = 0; i < tiles.Count; i++)
@@ -51,11 +51,86 @@ namespace TaskbarWidgets
                 if (!shown.Contains(s)) { s.Root.Visibility = Visibility.Hidden; s.ClearHover(); }
         }
 
-        static TileAsk Ask(SectionView s)
+        /// <summary>By their widgets' usual order. Today's sections are made in that order; one made later (a copy for a
+        /// screen just plugged in) is at the end of the list.</summary>
+        public List<SectionView> SectionsInOrder() { return Sections.OrderBy(s => s.Widgets.Min(w => SafeOrder(w))).ToList(); }
+
+        TileAsk Ask(SectionView s)
         {
             Anchor first;
-            int rank = BarRules.FirstPlace(s.Plugin, out first);
-            return new TileAsk { Anchor = s.Anchor, X = s.X ?? double.NaN, Width = s.Width, Rank = rank };
+            int rank = BarRules.FirstPlace(PerScreen.KindOf(s.Plugin), out first);
+            return new TileAsk { Anchor = s.Anchor, X = s.X ?? double.NaN, Width = s.Width, Rank = rank, Keep = !CanLeaveScreen(s) };
+        }
+
+        // ---- a copy on every screen --------------------------------------------------------
+        /// <summary>What a widget's on / off is saved under: every copy of a per-screen tile shares one switch.</summary>
+        static string SwitchId(Widget w) { var copy = w as PerScreenWidget; return copy != null ? copy.Kind : w.Id; }
+
+        /// <summary>One widget for each switch (of a per-screen tile, the lowest copy there is).</summary>
+        static IEnumerable<Widget> OnePerSwitch(IEnumerable<Widget> list)
+        {
+            return list.GroupBy(w => SwitchId(w)).Select(g => g.OrderBy(w => w is PerScreenWidget ? ((PerScreenWidget)w).Copy : 0).First());
+        }
+
+        /// <summary>One section for each tile Settings lists.</summary>
+        public List<SectionView> SectionsToList()
+        {
+            var once = new HashSet<Widget>(OnePerSwitch(widgets));
+            return SectionsInOrder().Where(s => s.Widgets.Any(w => once.Contains(w))).ToList();
+        }
+
+        /// <summary>A per-screen tile stays on its own screen: the others have theirs.</summary>
+        public bool CanLeaveScreen(SectionView s) { return !s.Widgets.Any(w => w is PerScreenWidget); }
+
+        static string CopyKey(string kind, int copy) { return "section:bar:" + kind + "#" + copy; }
+
+        /// <summary>Give every screen its one copy of each per-screen tile, and take away the copies whose screen is gone
+        /// (their places stay in the settings).</summary>
+        public void SyncCopies()
+        {
+            if (!BarMode) return;
+            bool changed = false;
+            foreach (var kind in PerScreen.Kinds)
+            {
+                var screens = bars.Where(b => b.Primary || (!kind.MainOnly && !string.IsNullOrEmpty(b.Device))).Select(b => b.Primary ? null : b.Device).Distinct().ToList();
+                int count = (int)Math.Max(0, Math.Min(PerScreen.MaxCopies, Config.GetNum("layout", kind.Kind, "copies") ?? 0));
+                var names = new List<string>();
+                for (int i = 1; i <= count; i++)
+                {
+                    string m = Config.GetStr("layout", CopyKey(kind.Kind, i), "monitor");
+                    names.Add(m == "" ? null : m);
+                }
+                string[] now;
+                int[] copyOn = PerScreen.Assign(screens, names, out now);
+                for (int i = 0; i < now.Length; i++)
+                {
+                    if (i < count && now[i] == names[i]) continue;
+                    Config.Set("layout", CopyKey(kind.Kind, i + 1), "monitor", now[i] ?? "");
+                    changed = true;
+                }
+                if (now.Length != count) { Config.Set("layout", kind.Kind, "copies", now.Length); changed = true; }
+
+                foreach (var w in widgets.OfType<PerScreenWidget>().Where(w => w.Kind == kind.Kind && !copyOn.Contains(w.Copy)).ToList()) RemoveWidget(w);
+                foreach (int copy in copyOn)
+                {
+                    if (widgets.OfType<PerScreenWidget>().Any(w => w.Kind == kind.Kind && w.Copy == copy)) continue;
+                    var made = kind.Make(copy);
+                    if (AddWidget(made)) UpdateNow(made);   // so it shows at once
+                }
+            }
+            if (!changed) return;
+            Relayout();
+            Config.SaveSoon();
+        }
+
+        /// <summary>Every tile back at its starting place. A copy keeps its screen; the copies whose screen is off just now
+        /// are reset too.</summary>
+        void ResetTiles()
+        {
+            foreach (var s in Sections) if (CanLeaveScreen(s)) s.ForgetPlace();
+            foreach (var kind in PerScreen.Kinds)
+                for (int i = 1; i <= Math.Min(PerScreen.MaxCopies, Config.GetNum("layout", kind.Kind, "copies") ?? 0); i++)
+                    foreach (string k in new[] { "x", "anchor" }) Config.Set("layout", CopyKey(kind.Kind, i), k, null);
         }
 
         /// <summary>After a drag: where it was let go becomes its place, and the tiles of the group it joined keep the

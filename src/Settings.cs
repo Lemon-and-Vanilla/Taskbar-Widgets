@@ -462,12 +462,12 @@ namespace TaskbarWidgets
         {
             page.Children.Add(Title("Widgets"));
             page.Children.Add(Note("Turn items on or off, change each widget's options, and use the arrows to change the order of the items inside a widget (top of the list = leftmost on the taskbar)."));
-            foreach (var sec in host.Sections.ToList())
+            foreach (var sec in host.SectionsToList())
             {
                 var items = sec.Widgets.Where(w => !(w is HandleWidget) && !(w is CustomWidget)).ToList();
                 if (items.Count == 0) continue;
                 var card = new StackPanel();
-                card.Children.Add(Lumen.Text(PluginName(sec.Plugin), Lumen.Ink, 10.5, true));
+                card.Children.Add(Lumen.Text(PluginName(PerScreen.KindOf(sec.Plugin)), Lumen.Ink, 10.5, true));
                 foreach (var w in items)
                 {
                     var item = w;
